@@ -7,7 +7,7 @@ const MESH: &str = "3b2a1f0e-9d8c-4b7a-a6f5-e4d3c2b1a098";
 
 // Force the child onto a nonexistent bus. No discovery or advertising in CI.
 fn failure(args: &[&str]) -> String {
-    let output = Command::new(env!("CARGO_BIN_EXE_meshd"))
+    let output = Command::new(env!("CARGO_BIN_EXE_b1t"))
         .args(args)
         .env("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/dev/null/meshd-test")
         .output()

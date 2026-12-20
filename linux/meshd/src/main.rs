@@ -1,5 +1,6 @@
 //! Offline packet decoding and a receive-only BitChat Bluetooth test bench.
 
+mod admin;
 mod radio;
 mod receive;
 
@@ -16,7 +17,7 @@ static VERSION: LazyLock<String> =
     LazyLock::new(|| format!("{} (vectors {VECTOR_COMMIT})", env!("CARGO_PKG_VERSION")));
 
 #[derive(Debug, Parser)]
-#[command(name = "meshd", version = VERSION.as_str(), about = "BitChat mesh tooling")]
+#[command(name = "b1t", version = VERSION.as_str(), about = "BitChat mesh tooling")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -48,6 +49,8 @@ enum Command {
         #[arg(long)]
         profile: std::path::PathBuf,
     },
+    #[command(flatten)]
+    Admin(admin::Command),
 }
 
 #[derive(Debug, Args)]
@@ -74,17 +77,18 @@ async fn main() -> ExitCode {
         Command::Doctor { adapter } => radio::doctor(adapter.as_deref()).await,
         Command::InstallRoster { profile, input } => radio::install(&profile, &input),
         Command::Sniff { adapter, profile } => radio::sniff(adapter.as_deref(), &profile).await,
+        Command::Admin(command) => admin::run(command).map_err(|error| error.to_string()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("meshd: {message}");
+            eprintln!("b1t: {message}");
             ExitCode::FAILURE
         }
     }
 }
 
-/// Decodes the input of `meshd decode`. Errors are one-line messages.
+/// Decodes the input of `b1t decode`. Errors are one-line messages.
 fn decode(args: DecodeArgs) -> Result<Value, String> {
     let input = if args.hex == "-" {
         let mut text = String::new();

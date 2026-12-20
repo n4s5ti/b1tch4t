@@ -1,4 +1,4 @@
-//! `meshctl`: offline administration of the private mesh roster.
+//! `b1t` administration commands: offline administration of the private mesh roster.
 //!
 //! Run this on an offline machine. The root private key never leaves the key
 //! file: it is not printed, logged or placed in any error message.
@@ -7,10 +7,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 
 use chrono::{DateTime, Days, SecondsFormat, Utc};
-use clap::{Parser, Subcommand};
+use clap::Subcommand;
 use ed25519_dalek::SigningKey;
 use mesh_codec::fingerprint;
 use meshd::roster::{Device, ROSTER_VERSION, Roster, SignedRoster};
@@ -20,7 +19,7 @@ use uuid::Uuid;
 const VALIDITY_DAYS: u64 = 90;
 
 #[derive(Debug, Error)]
-enum Error {
+pub(crate) enum Error {
     #[error("{context} {}: {source}", path.display())]
     Io {
         context: &'static str,
@@ -45,15 +44,9 @@ fn io_err<'a>(context: &'static str, path: &'a Path) -> impl FnOnce(io::Error) -
     }
 }
 
-#[derive(Parser)]
-#[command(name = "meshctl", version, about = "Offline private-mesh roster tool")]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand)]
-enum Command {
+/// Offline roster administration, flattened into the top-level `b1t` commands.
+#[derive(Debug, Subcommand)]
+pub(crate) enum Command {
     /// Root key management.
     #[command(subcommand)]
     Root(RootCommand),
@@ -65,8 +58,8 @@ enum Command {
     Roster(RosterCommand),
 }
 
-#[derive(Subcommand)]
-enum RootCommand {
+#[derive(Debug, Subcommand)]
+pub(crate) enum RootCommand {
     /// Generate the offline root key pair; refuses to overwrite existing files.
     Init {
         /// Private seed output (64 hex chars, created with mode 0600).
@@ -78,8 +71,8 @@ enum RootCommand {
     },
 }
 
-#[derive(Subcommand)]
-enum DeviceCommand {
+#[derive(Debug, Subcommand)]
+pub(crate) enum DeviceCommand {
     /// Add a device to the draft, creating the draft if needed.
     Add {
         #[arg(long)]
@@ -107,13 +100,13 @@ enum DeviceCommand {
     },
 }
 
-#[derive(Subcommand)]
-enum RosterCommand {
+#[derive(Debug, Subcommand)]
+pub(crate) enum RosterCommand {
     /// Increment the draft serial, set a 90-day validity window and sign.
     Sign {
         #[arg(long)]
         draft: PathBuf,
-        /// Root private seed file written by `root init`.
+        /// Root private seed file written by `b1t root init`.
         #[arg(long)]
         key: PathBuf,
         #[arg(long)]
@@ -128,17 +121,8 @@ enum RosterCommand {
     },
 }
 
-fn main() -> ExitCode {
-    match run(Cli::parse().command) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("meshctl: {error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn run(command: Command) -> Result<()> {
+/// Runs an administration command.
+pub(crate) fn run(command: Command) -> Result<()> {
     match command {
         Command::Root(RootCommand::Init { key, public }) => root_init(&key, &public),
         Command::Device(DeviceCommand::Add {

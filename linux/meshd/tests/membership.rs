@@ -21,8 +21,8 @@ fn provision_revoke_and_refuse_rollback() {
         assert_eq!(out.status.success(), ok, "{error}");
         error.into_owned()
     };
-    let ctl = env!("CARGO_BIN_EXE_meshctl");
-    let node = env!("CARGO_BIN_EXE_meshd");
+    let ctl = env!("CARGO_BIN_EXE_b1t");
+    let node = ctl;
     let init = [
         "root",
         "init",

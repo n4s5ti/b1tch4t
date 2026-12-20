@@ -1,4 +1,4 @@
-//! Command-line tests for `meshd decode`, run against the vendored vectors.
+//! Command-line tests for `b1t decode`, run against the vendored vectors.
 
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
@@ -23,7 +23,7 @@ fn named(section: &Value, name: &str) -> Value {
 }
 
 fn run(args: &[&str], stdin: Option<&str>) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_meshd"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_b1t"))
         .args(args)
         .stdin(if stdin.is_some() {
             Stdio::piped()
@@ -33,7 +33,7 @@ fn run(args: &[&str], stdin: Option<&str>) -> Output {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn meshd");
+        .expect("spawn b1t");
     if let Some(text) = stdin {
         child
             .stdin
@@ -42,14 +42,14 @@ fn run(args: &[&str], stdin: Option<&str>) -> Output {
             .write_all(text.as_bytes())
             .expect("write stdin");
     }
-    child.wait_with_output().expect("wait for meshd")
+    child.wait_with_output().expect("wait for b1t")
 }
 
 fn decode_ok(args: &[&str], stdin: Option<&str>) -> Value {
     let output = run(args, stdin);
     assert!(
         output.status.success(),
-        "meshd {args:?} failed: {}",
+        "b1t {args:?} failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output.stderr.is_empty(), "unexpected output on stderr");
@@ -58,7 +58,7 @@ fn decode_ok(args: &[&str], stdin: Option<&str>) -> Value {
 
 fn assert_clean_failure(args: &[&str], stdin: Option<&str>) {
     let output = run(args, stdin);
-    assert!(!output.status.success(), "meshd {args:?} should fail");
+    assert!(!output.status.success(), "b1t {args:?} should fail");
     assert!(output.stdout.is_empty(), "nothing may reach stdout");
     let message = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     let message = message
@@ -260,6 +260,6 @@ fn version_names_the_pinned_vector_commit() {
     let output = run(&["--version"], None);
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).expect("version is UTF-8");
-    assert!(text.starts_with("meshd "), "{text}");
+    assert!(text.starts_with("b1t "), "{text}");
     assert!(text.contains(commit), "{text}");
 }

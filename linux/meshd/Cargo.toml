@@ -1,9 +1,12 @@
 [package]
 name = "meshd"
-default-run = "meshd"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[[bin]]
+name = "b1t"
+path = "src/main.rs"
 
 [lints]
 workspace = true

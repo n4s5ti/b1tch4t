@@ -1,7 +1,7 @@
-# BitChat on Linux
+# b1tch4t on Linux
 
 `mesh-codec` reads and writes BitChat v1 and v2 frames, announcements and
-fragments. `meshd decode` prints one JSON object. It runs offline, needs no
+fragments. `b1t decode` prints one JSON object. It runs offline, needs no
 Bluetooth adapter, and does not authenticate the sender.
 
 From `linux/` with stable Rust, `pkg-config` and the D-Bus development headers
@@ -27,15 +27,15 @@ jq -r '.announcementPacket.cases[] | select(.name == "minimal") | .encodedHex' "
 For a full frame, pass padded or unpadded hex directly, or use `-` to read stdin:
 
 ```sh
-./target/debug/meshd decode "$(jq -r '.binaryProtocol.frames[0].paddedHex' "$vectors")"
-./target/debug/meshd --version
+./target/debug/b1t decode "$(jq -r '.binaryProtocol.frames[0].paddedHex' "$vectors")"
+./target/debug/b1t --version
 ```
 
 The version includes the [upstream vector revision](mesh-codec/tests/fixtures/SOURCE.md).
 
 ## Check a Linux Bluetooth adapter
 
-With BlueZ running, `./target/debug/meshd doctor` reads the local controller
+With BlueZ running, `./target/debug/b1t doctor` reads the local controller
 without scanning, advertising or changing its power state. Add `--adapter hci0`
 to select a controller. Only BlueZ's `central-peripheral` role confirms concurrent
 support. Separate `central` and `peripheral` entries leave it unconfirmed.
@@ -49,15 +49,15 @@ This ignored file is an app resource. Keep it outside version control.
 It contains three distinct random UUIDv4 strings: `service_uuid`,
 `characteristic_uuid` and `mesh_id`. Generate them once per mesh, not per device.
 
-On the offline signer, use `meshctl root init --key root.key --public root.pub`
+On the offline signer, use `b1t root init --key root.key --public root.pub`
 once. Keep the private key and draft off the radio host. Verify both public
 keys directly with each device before enrollment.
 
 ```sh
-meshctl device add --draft draft.json --mesh-id "$MESH_ID" --role phone \
+b1t device add --draft draft.json --mesh-id "$MESH_ID" --role phone \
   --name phone --noise-key "$NOISE_PUBLIC" --signing-key "$SIGNING_PUBLIC"
-meshctl roster sign --draft draft.json --key root.key --out signed.json
-meshctl roster export --input signed.json --out transfer.json
+b1t roster sign --draft draft.json --key root.key --out signed.json
+b1t roster export --input signed.json --out transfer.json
 ```
 
 On Linux, keep `PrivateMesh.json` in a protected directory outside Git.
@@ -65,11 +65,11 @@ Pin the trusted public key at `roster/root.pub` beside that profile. Transfer
 only the signed roster for later updates, never a replacement trust key.
 
 ```sh
-meshd install-roster --profile PrivateMesh.json --input transfer.json
-meshd sniff --profile PrivateMesh.json
+b1t install-roster --profile PrivateMesh.json --input transfer.json
+b1t sniff --profile PrivateMesh.json
 ```
 
-To revoke, run `meshctl device revoke --draft draft.json --name phone` on
+To revoke, run `b1t device revoke --draft draft.json --name phone` on
 the signer, then sign, export and install again. The listener checks for updates
 every second. Expiry warns without disabling an otherwise valid roster.
 
