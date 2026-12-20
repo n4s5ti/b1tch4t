@@ -2371,7 +2371,7 @@ struct AppArchitectureTests {
         // set one, so the open DM stays open and nothing is teleported or accepted.
         runtime.handleNotificationResponse(
             identifier: "remote-geo-1",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"],
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"],
             isRemote: true
         )
         #expect(runtime.conversations.selectedPrivatePeerID == stablePeer)
@@ -2380,7 +2380,7 @@ struct AppArchitectureTests {
         // dismisses the open DM, teleports to the geohash, and clears its delivered alerts.
         runtime.handleNotificationResponse(
             identifier: "geo-activity-u4pru-1",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"]
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"]
         )
         #expect(runtime.conversations.selectedPrivatePeerID == nil)
         await waitUntil {
@@ -2401,12 +2401,12 @@ struct AppArchitectureTests {
         runtime.appChromeModel.visibleGeohashChat = nil
         let geoHiddenTabMentionOpts = await runtime.presentationOptions(
             forNotificationIdentifier: "mention-geo-hidden",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"]
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"]
         )
         #expect(geoHiddenTabMentionOpts == [.banner, .sound])
         let geoHiddenTabActivityOpts = await runtime.presentationOptions(
             forNotificationIdentifier: "geo-activity-u4pru-hidden",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"]
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"]
         )
         #expect(geoHiddenTabActivityOpts == [.banner, .sound])
 
@@ -2414,13 +2414,13 @@ struct AppArchitectureTests {
         runtime.appChromeModel.visibleGeohashChat = "u4pru"
         let geoChatOpts = await runtime.presentationOptions(
             forNotificationIdentifier: "geo-activity-u4pru-2",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"]
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"]
         )
         #expect(geoChatOpts.isEmpty)
 
         let geoMentionOpts = await runtime.presentationOptions(
             forNotificationIdentifier: "mention-geo-1",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"]
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"]
         )
         #expect(geoMentionOpts.isEmpty)
         runtime.appChromeModel.visibleGeohashChat = nil

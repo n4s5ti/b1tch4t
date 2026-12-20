@@ -83,12 +83,12 @@ struct PushExtensionsMediaFixTests {
             senderIdentity: muted
         )
         let mutedMutable = UNMutableNotificationContent()
-        mutedMutable.title = "bitchat"
+        mutedMutable.title = "b1tch4t"
         mutedMutable.body = "New private message"
         mutedMutable.sound = .default
         mutedMutable.interruptionLevel = .timeSensitive
         mutedMutable.userInfo = [
-            "aps": ["alert": ["title": "bitchat", "body": "New private message"], "mutable-content": 1],
+            "aps": ["alert": ["title": "b1tch4t", "body": "New private message"], "mutable-content": 1],
             "event_id": mutedWrap.id,
             "gw": ["p": mutedWrap.pubkey, "c": mutedWrap.content]
         ]
@@ -431,7 +431,7 @@ struct PushExtensionsMediaFixTests {
         manager.leaveCurrentChannel()
         #expect(manager.activeChannel == nil)
         #expect(manager.status == .idle)
-        #expect(manager.restoredChannelDescriptorName(for: info.channelUUID) == "bitchat")
+        #expect(manager.restoredChannelDescriptorName(for: info.channelUUID) == "b1tch4t")
     }
     #endif
 
@@ -515,7 +515,9 @@ struct PushExtensionsMediaFixTests {
 
         let releaseEntitlementsPath = try #require(releaseConfig["NSE_CODE_SIGN_ENTITLEMENTS"])
         let localEntitlementsPath = try #require(localConfig["NSE_CODE_SIGN_ENTITLEMENTS"])
-        #expect(releaseEntitlementsPath == "bitchatNotificationServiceExtension/bitchatNotificationServiceExtension.entitlements")
+        // b1tch4t ships with the non-filtering entitlements by default: the filtering
+        // capability is Apple-managed and granted only to the upstream bundle ID.
+        #expect(releaseEntitlementsPath == "bitchatNotificationServiceExtension/bitchatNotificationServiceExtension-Local.entitlements")
         #expect(localEntitlementsPath == "bitchatNotificationServiceExtension/bitchatNotificationServiceExtension-Local.entitlements")
 
         let releaseEntitlementsData = try Data(contentsOf: repoRoot.appendingPathComponent(releaseEntitlementsPath))
@@ -531,13 +533,15 @@ struct PushExtensionsMediaFixTests {
         let releaseInfoFiltering = NotificationServiceProcessor.supportsNotificationFiltering(
             infoValue: releaseConfig["NSE_NOTIFICATION_FILTERING_ENTITLED"]
         )
-        #expect(releaseEntitled, "Shipping NSE entitlements must enable com.apple.developer.usernotifications.filtering")
+        #expect(releaseConfig["NSE_NOTIFICATION_FILTERING_ENTITLED"] == "NO")
+        #expect(!releaseEntitled, "Default b1tch4t NSE entitlements must omit restricted com.apple.developer.usernotifications.filtering")
         #expect(releaseInfoFiltering == releaseEntitled)
 
         let localEntitled = (localEntitlements["com.apple.developer.usernotifications.filtering"] as? Bool) == true
         let localInfoFiltering = NotificationServiceProcessor.supportsNotificationFiltering(
             infoValue: localConfig["NSE_NOTIFICATION_FILTERING_ENTITLED"]
         )
+        #expect(localConfig["NSE_NOTIFICATION_FILTERING_ENTITLED"] == "NO")
         #expect(!localEntitled, "Local.xcconfig NSE entitlements must omit restricted com.apple.developer.usernotifications.filtering")
         #expect(localInfoFiltering == localEntitled)
 
@@ -651,7 +655,7 @@ struct PushExtensionsMediaFixTests {
             senderIdentity: sender
         )
         let mutable = UNMutableNotificationContent()
-        mutable.title = "bitchat"
+        mutable.title = "b1tch4t"
         mutable.body = "New private message"
         mutable.sound = .default
         mutable.interruptionLevel = .timeSensitive

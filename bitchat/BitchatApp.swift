@@ -11,7 +11,7 @@ import UserNotifications
 
 @main
 struct BitchatApp: App {
-    nonisolated static let bundleID = Bundle.main.bundleIdentifier ?? "chat.bitchat"
+    nonisolated static let bundleID = Bundle.main.bundleIdentifier ?? "chat.b1tch4t"
     nonisolated static let groupID = resolvedGroupID(
         infoDictionary: Bundle.main.infoDictionary,
         bundleIdentifier: Bundle.main.bundleIdentifier
@@ -27,7 +27,7 @@ struct BitchatApp: App {
            !configured.contains("$(") {
             return configured
         }
-        let resolvedBundleID = bundleIdentifier ?? "chat.bitchat"
+        let resolvedBundleID = bundleIdentifier ?? "chat.b1tch4t"
         return "group.\(resolvedBundleID)"
     }
 

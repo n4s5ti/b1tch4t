@@ -1134,14 +1134,14 @@ final class FriendInviteTests: XCTestCase {
         XCTAssertEqual(FriendInvite.parse(url: fragmentUniversal), invite)
         XCTAssertEqual(FriendInvite.parse(from: "Add me: \(fragmentUniversal.absoluteString)"), invite)
 
-        XCTAssertEqual(deep.scheme, "bitchat")
-        XCTAssertEqual(qr, deep, "In-person QR payload should prefer offline bitchat:// deep link")
+        XCTAssertEqual(deep.scheme, "b1tch4t")
+        XCTAssertEqual(qr, deep, "In-person QR payload should prefer offline b1tch4t:// deep link")
         XCTAssertEqual(FriendInvite.parse(url: deep), invite)
     }
 
     func test_parseExtractsInviteFromFullShareMessageUsingDirectDeepLink() throws {
         let (invite, _) = try sampleInvite(nickname: "bob")
-        XCTAssertTrue(invite.sharePayloadText.contains("https://bitchat.free/invite?"))
+        XCTAssertTrue(invite.sharePayloadText.contains("b1tch4t://invite?"))
         let parsed = FriendInvite.parse(from: invite.sharePayloadText)
         XCTAssertEqual(parsed, invite)
     }

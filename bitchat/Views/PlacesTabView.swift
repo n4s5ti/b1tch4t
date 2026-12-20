@@ -162,7 +162,7 @@ struct PlacesTabView<RoomContent: View, TrailingContent: View>: View {
                 pendingShareGeohash = nil
             }
         } message: {
-            Text(String(localized: "channel.share.precision_warning.message", defaultValue: "This channel covers a small area. An invite sent over SMS or iMessage is visible to the carrier and both handsets — it discloses interest in that place, not only that someone uses BitChat.", comment: "Body of the confirmation before sharing a fine-precision geohash invite"))
+            Text(String(localized: "channel.share.precision_warning.message", defaultValue: "This channel covers a small area. An invite sent over SMS or iMessage is visible to the carrier and both handsets — it discloses interest in that place, not only that someone uses b1tch4t.", comment: "Body of the confirmation before sharing a fine-precision geohash invite"))
         }
         .sheet(item: $activeSharePayload) { payload in
             ShareActivityView(text: payload.text)
@@ -344,7 +344,7 @@ struct PlacesTabView<RoomContent: View, TrailingContent: View>: View {
                 Text(String(localized: "places.permission.title", defaultValue: "Discover rooms around you", comment: "Headline prompting for location permission in Places tab"))
                     .bitchatFont(size: 16, weight: .semibold)
                     .foregroundColor(palette.primary)
-                Text(String(localized: "places.permission.subtitle", defaultValue: "Your exact coordinates never leave your device — bitchat only computes broad area rooms like your neighborhood or city.", comment: "Explanation of privacy-preserving location rooms"))
+                Text(String(localized: "places.permission.subtitle", defaultValue: "Your exact coordinates never leave your device — b1tch4t only computes broad area rooms like your neighborhood or city.", comment: "Explanation of privacy-preserving location rooms"))
                     .bitchatFont(size: 13)
                     .foregroundColor(palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)

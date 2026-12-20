@@ -17,7 +17,7 @@ static VERSION: LazyLock<String> =
     LazyLock::new(|| format!("{} (vectors {VECTOR_COMMIT})", env!("CARGO_PKG_VERSION")));
 
 #[derive(Debug, Parser)]
-#[command(name = "b1t", version = VERSION.as_str(), about = "BitChat mesh tooling")]
+#[command(name = "b1t", version = VERSION.as_str(), about = "b1tch4t mesh tooling")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -40,7 +40,7 @@ enum Command {
         #[arg(long)]
         input: std::path::PathBuf,
     },
-    /// Advertise and listen for signed announcements on a BitChat test bench
+    /// Advertise the b1tch4t profile and listen for rostered announcements
     Sniff {
         /// Use a specific adapter, for example hci0
         #[arg(long)]

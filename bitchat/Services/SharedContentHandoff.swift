@@ -371,7 +371,7 @@ final class InMemorySharedContentKeyStore: SharedContentKeyStore, @unchecked Sen
 /// Shared Keychain key store used across the main app and `bitchatShareExtension`,
 /// with automatic in-memory fallback when running under unentitled XCTest / SwiftPM runners.
 final class SystemSharedContentKeyStore: SharedContentKeyStore, @unchecked Sendable {
-    private static let defaultMainBundleID = "chat.bitchat"
+    private static let defaultMainBundleID = "chat.b1tch4t"
     private static let accountName = "envelopeSealingKeyV2"
 
     private let fallback: InMemorySharedContentKeyStore

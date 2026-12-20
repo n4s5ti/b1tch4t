@@ -293,6 +293,6 @@ enum MessageListExternalURLPolicy {
             || scheme == "http"
             || scheme == "cashu"
             || scheme == "lightning"
-            || scheme == "bitchat"
+            || scheme == "b1tch4t"
     }
 }

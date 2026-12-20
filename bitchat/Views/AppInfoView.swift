@@ -695,7 +695,7 @@ struct AppInfoView: View {
                 settingsCard {
                     settingToggle(
                         title: Text(String(localized: "push.wakeup.title_friendly", defaultValue: "Background Notifications", comment: "Friendly settings toggle title for zero-config background push notifications")),
-                        subtitle: Text(String(localized: "push.wakeup.subtitle_friendly", defaultValue: "Wake bitchat when private messages arrive while closed. End-to-end encrypted and decrypted only on your device.", comment: "Friendly settings toggle subtitle for background push notifications")),
+                        subtitle: Text(String(localized: "push.wakeup.subtitle_friendly", defaultValue: "Wake b1tch4t when private messages arrive while closed. End-to-end encrypted and decrypted only on your device.", comment: "Friendly settings toggle subtitle for background push notifications")),
                         isOn: Binding(
                             get: { pushWakeupEnabled && privacyMode == .everyday },
                             set: { newValue in

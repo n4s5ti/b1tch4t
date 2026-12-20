@@ -94,9 +94,9 @@ protocol WiFiBulkLinkBackend: AnyObject, Sendable {
 // MARK: - Live Network.framework P2P Wi-Fi (AWDL / Wi-Fi Aware) Backend
 
 final class LiveNetworkWiFiBulkBackend: WiFiBulkLinkBackend, @unchecked Sendable {
-    static let bonjourServiceType = "_bitchat-bulk._tcp"
+    static let bonjourServiceType = "_b1tch4t-bulk._tcp"
 
-    private let queue = DispatchQueue(label: "chat.bitchat.wifibulk", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "chat.b1tch4t.wifibulk", qos: .userInitiated)
     private let lock = NSLock()
     private var activeListeners: [String: NWListener] = [:]
     private var activeConnections: [String: NWConnection] = [:]

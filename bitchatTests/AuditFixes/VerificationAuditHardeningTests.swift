@@ -771,7 +771,7 @@ struct VerificationAuditHardeningTests {
             senderIdentity: sender
         )
         let missingKeyContent = UNMutableNotificationContent()
-        missingKeyContent.title = "bitchat"
+        missingKeyContent.title = "b1tch4t"
         missingKeyContent.body = "New private message"
         missingKeyContent.sound = .default
         missingKeyContent.userInfo = ["event_id": wrap.id, "gw": ["p": wrap.pubkey, "c": wrap.content]]
@@ -939,7 +939,7 @@ struct VerificationAuditHardeningTests {
 
         let geoContent = UNMutableNotificationContent()
         geoContent.threadIdentifier = NotificationService.redactedGeohashThreadID
-        geoContent.userInfo = ["deeplink": "bitchat://geohash/9q8yy"]
+        geoContent.userInfo = ["deeplink": "b1tch4t://geohash/9q8yy"]
         #expect(NotificationService.matchesClearedThreads(
             content: geoContent,
             threadIdentifiers: [NotificationService.geohashThreadID(for: "9q8yy")]

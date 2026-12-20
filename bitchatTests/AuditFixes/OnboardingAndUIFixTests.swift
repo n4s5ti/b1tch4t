@@ -242,9 +242,9 @@ final class OnboardingAndUIFixTests: XCTestCase {
 
     func test_qrCodeImageCacheReusesCachedCGImageAcrossRenders() {
         QRCodeImageCache.clearCache()
-        let first = QRCodeImageCache.image(for: "bitchat://verify/cache-test-1", size: 240)
-        let second = QRCodeImageCache.image(for: "bitchat://verify/cache-test-1", size: 240)
-        let different = QRCodeImageCache.image(for: "bitchat://verify/cache-test-2", size: 240)
+        let first = QRCodeImageCache.image(for: "b1tch4t://verify/cache-test-1", size: 240)
+        let second = QRCodeImageCache.image(for: "b1tch4t://verify/cache-test-1", size: 240)
+        let different = QRCodeImageCache.image(for: "b1tch4t://verify/cache-test-2", size: 240)
 
         XCTAssertNotNil(first)
         XCTAssertNotNil(second)

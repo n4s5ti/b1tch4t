@@ -56,7 +56,7 @@ final class VerificationService: @unchecked Sendable {
 
         func toURLString() -> String {
             var comps = URLComponents()
-            comps.scheme = "bitchat"
+            comps.scheme = "b1tch4t"
             comps.host = "verify"
             comps.queryItems = [
                 URLQueryItem(name: "v", value: String(v)),
@@ -71,7 +71,7 @@ final class VerificationService: @unchecked Sendable {
         }
 
         static func fromURL(_ url: URL) -> VerificationQR? {
-            guard url.scheme == "bitchat", url.host == "verify",
+            guard url.scheme == "b1tch4t", url.host == "verify",
                   let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
             func val(_ name: String) -> String? { items.first(where: { $0.name == name })?.value }
             guard let vStr = val("v"), let v = Int(vStr), v == 1,

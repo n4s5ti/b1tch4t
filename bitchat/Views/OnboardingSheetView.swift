@@ -150,7 +150,7 @@ struct OnboardingSheetView: View {
     var body: some View {
         VStack(spacing: 0) {
             ThemedSheetHeader(
-                title: String(localized: "onboarding.title", defaultValue: "Welcome to bitchat", comment: "First-run onboarding sheet title"),
+                title: String(localized: "onboarding.title", defaultValue: "Welcome to b1tch4t", comment: "First-run onboarding sheet title"),
                 subtitle: String(localized: "onboarding.subtitle", defaultValue: "Private messaging over Bluetooth mesh and Nostr.", comment: "First-run onboarding sheet subtitle"),
                 onClose: { dismissWithoutSaving() }
             )
@@ -317,7 +317,7 @@ struct OnboardingSheetView: View {
                             Text(String(localized: "onboarding.push.title", defaultValue: "Background Notifications", comment: "Onboarding toggle title for zero-config background push notifications"))
                                 .bitchatFont(size: 13, weight: .semibold)
                                 .foregroundColor(palette.primary)
-                            Text(String(localized: "onboarding.push.detail", defaultValue: "Zero-knowledge alerts so messages arrive while bitchat is closed. Decrypted only on your device.", comment: "Onboarding toggle subtitle for zero-config background push notifications"))
+                            Text(String(localized: "onboarding.push.detail", defaultValue: "Zero-knowledge alerts so messages arrive while b1tch4t is closed. Decrypted only on your device.", comment: "Onboarding toggle subtitle for zero-config background push notifications"))
                                 .bitchatFont(size: 11)
                                 .foregroundColor(palette.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

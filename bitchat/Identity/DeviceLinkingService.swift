@@ -3,7 +3,7 @@
 // bitchat
 //
 // Mac ↔ iPhone linked identity & multi-device sync:
-// - Primary device generates a short-lived (5 min) 120-bit pairing code + `bitchat://link?...`
+// - Primary device generates a short-lived (5 min) 120-bit pairing code + `b1tch4t://link?...`
 //   QR/code carrying the identity bundle sealed with HKDF-SHA256(secret || salt || expiry).
 // - Secondary device (Mac or iPhone) scans/pastes the link code + enters the
 //   pairing code shown on the primary device to atomically adopt the exact same
@@ -58,7 +58,7 @@ enum DeviceLinkError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidCode:
-            return "That doesn't look like a valid bitchat device link code."
+            return "That doesn't look like a valid b1tch4t device link code."
         case .payloadTooLarge:
             return "This identity backup exceeds the maximum size supported by device link codes."
         case .expired:
@@ -76,7 +76,7 @@ final class DeviceLinkingService: ObservableObject {
     static let shared = DeviceLinkingService()
     nonisolated static let didChangeNotification = Notification.Name("bitchat.deviceLinkingDidChange")
 
-    static let linkScheme = "bitchat"
+    static let linkScheme = "b1tch4t"
     static let linkHost = "link"
     static let offerLifetimeSeconds: TimeInterval = 5 * 60
     /// Shared upper bound enforced on both offer generation and link decoding so

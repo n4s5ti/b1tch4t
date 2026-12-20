@@ -70,7 +70,7 @@ private final class NotificationBackgroundTaskLease: @unchecked Sendable {
         let alreadyEnded = lock.withLock { ended }
         guard !alreadyEnded else { return }
         let app = UIApplication.shared
-        let id = app.beginBackgroundTask(withName: "chat.bitchat.notification") { [weak self] in
+        let id = app.beginBackgroundTask(withName: "chat.b1tch4t.notification") { [weak self] in
             self?.end()
         }
         let shouldEndImmediately = lock.withLock { () -> Bool in
@@ -227,7 +227,7 @@ final class NotificationService: @unchecked Sendable {
 
     static let shared = NotificationService()
 
-    /// Category for the "bitchatters nearby" notification, carrying the wave quick action.
+    /// Category for the "b1tch4tters nearby" notification, carrying the wave quick action.
     static let nearbyCategoryID = "chat.bitchat.category.nearby"
     static let waveActionID = "chat.bitchat.action.wave"
     static let nearbyTargetValue = "nearby"
@@ -268,7 +268,7 @@ final class NotificationService: @unchecked Sendable {
         }
         if content.threadIdentifier == redactedGeohashThreadID,
            let deeplink = content.userInfo["deeplink"] as? String {
-            let prefix = "bitchat://geohash/"
+            let prefix = "b1tch4t://geohash/"
             if deeplink.hasPrefix(prefix) {
                 let geohash = String(deeplink.dropFirst(prefix.count))
                 if !geohash.isEmpty && threadIdentifiers.contains(geohashThreadID(for: geohash)) {
@@ -307,7 +307,7 @@ final class NotificationService: @unchecked Sendable {
             String(localized: "notification.redacted.verification.title", defaultValue: "✅ Peer verified", comment: "Lock-screen notification title for peer verification when message previews are hidden; deliberately omits the peer nickname")
         }
         static var body: String {
-            String(localized: "notification.redacted.body", defaultValue: "Open bitchat to read", comment: "Lock-screen notification body shown in place of the message text when message previews are hidden")
+            String(localized: "notification.redacted.body", defaultValue: "Open b1tch4t to read", comment: "Lock-screen notification body shown in place of the message text when message previews are hidden")
         }
     }
 
@@ -500,7 +500,7 @@ final class NotificationService: @unchecked Sendable {
             threadIdentifier = Self.meshMentionsThreadID
         case .location(let geohashChannel):
             let geohash = geohashChannel.geohash
-            userInfo = ["deeplink": "bitchat://geohash/\(geohash)"]
+            userInfo = ["deeplink": "b1tch4t://geohash/\(geohash)"]
             threadIdentifier = hidePreviews ? Self.redactedGeohashThreadID : Self.geohashThreadID(for: geohash)
         }
 
@@ -635,7 +635,7 @@ final class NotificationService: @unchecked Sendable {
         let title = hidePreviews ? Redacted.geohashActivityTitle : "\(titlePrefix)\(geohash)"
         let body = hidePreviews ? Redacted.body : bodyPreview
         let identifier = "geo-activity-\(geohash)-\(Date().timeIntervalSince1970)"
-        let deeplink = "bitchat://geohash/\(geohash)"
+        let deeplink = "b1tch4t://geohash/\(geohash)"
         let userInfo: [String: Any] = ["deeplink": deeplink]
         sendLocalNotification(
             title: title,
@@ -675,7 +675,7 @@ final class NotificationService: @unchecked Sendable {
         // sending a message.
         guard !isStealthMode else { return }
 
-        let title = String(localized: "notification.nearby.title", defaultValue: "👥 bitchatters nearby!", comment: "Title of the local notification when mesh peers come into range")
+        let title = String(localized: "notification.nearby.title", defaultValue: "👥 b1tch4tters nearby!", comment: "Title of the local notification when mesh peers come into range")
         let body = peerCount == 1
             ? String(localized: "notification.nearby.body_one", defaultValue: "1 person around", comment: "Body of the nearby notification for exactly one peer")
             : String(format: String(localized: "notification.nearby.body_many", defaultValue: "%lld people around", comment: "Body of the nearby notification; placeholder is the peer count"), locale: .current, peerCount)

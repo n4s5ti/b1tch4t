@@ -165,7 +165,7 @@ final class NotificationServiceTests: XCTestCase {
         service.sendNetworkAvailableNotification(peerCount: 2)
 
         XCTAssertEqual(requests.count, 2)
-        XCTAssertEqual(requests[0].content.userInfo["deeplink"] as? String, "bitchat://geohash/87yv")
+        XCTAssertEqual(requests[0].content.userInfo["deeplink"] as? String, "b1tch4t://geohash/87yv")
         XCTAssertTrue(requests[0].identifier.hasPrefix("geo-activity-87yv-"))
         XCTAssertEqual(requests[0].content.threadIdentifier, NotificationService.geohashThreadID(for: "87yv"))
         XCTAssertEqual(requests[0].content.interruptionLevel, .active)
@@ -411,7 +411,7 @@ final class NotificationServiceTests: XCTestCase {
         XCTAssertEqual(requests[0].content.threadIdentifier, NotificationService.meshMentionsThreadID)
         XCTAssertEqual(requests[0].content.interruptionLevel, .timeSensitive)
 
-        XCTAssertEqual(requests[1].content.userInfo["deeplink"] as? String, "bitchat://geohash/u4pru")
+        XCTAssertEqual(requests[1].content.userInfo["deeplink"] as? String, "b1tch4t://geohash/u4pru")
         XCTAssertEqual(requests[1].content.threadIdentifier, NotificationService.geohashThreadID(for: "u4pru"))
         XCTAssertEqual(requests[1].content.interruptionLevel, .timeSensitive)
     }

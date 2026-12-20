@@ -24,7 +24,7 @@ enum FriendInviteError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .invalidLink:
-            return String(localized: "friend_invite.error.invalid", defaultValue: "That doesn't look like a valid bitchat invite link.", comment: "Error when a pasted or scanned friend invite link is malformed")
+            return String(localized: "friend_invite.error.invalid", defaultValue: "That doesn't look like a valid b1tch4t invite link.", comment: "Error when a pasted or scanned friend invite link is malformed")
         case .missingOwnIdentity:
             return String(localized: "friend_invite.error.identity_unavailable", defaultValue: "Your identity keys are not ready yet. Try again in a moment.", comment: "Error when local keys are unavailable while creating or accepting an invite")
         case .cannotInviteSelf:
@@ -145,30 +145,30 @@ struct FriendInvite: Equatable, Sendable {
         buildURL(scheme: "https", host: Self.universalHost, path: Self.path, useFragment: useFragment)
     }
 
-    /// Custom-scheme deep link (`bitchat://invite?...`) handled directly by
-    /// the app's registered `bitchat` URL scheme.
+    /// Custom-scheme deep link (`b1tch4t://invite?...`) handled directly by
+    /// the app's registered `b1tch4t` URL scheme.
     var deepLinkURL: URL? {
-        buildURL(scheme: "bitchat", host: "invite", path: "", useFragment: false)
+        buildURL(scheme: "b1tch4t", host: "invite", path: "", useFragment: false)
     }
 
     /// Offline-first payload for in-person QR codes, preferring the custom
-    /// `bitchat://` scheme so scanning never triggers an HTTPS lookup.
+    /// `b1tch4t://` scheme so scanning never triggers an HTTPS lookup.
     var qrCodeURL: URL? {
         deepLinkURL ?? universalURL
     }
 
-    /// Share sheet text using the Universal Link (`https://bitchat.free/invite...`)
-    /// so it auto-linkifies in SMS, iMessage, and other apps and opens bitchat
-    /// directly (or falls back to the App Store landing page).
+    /// Share sheet text using the custom-scheme deep link (`b1tch4t://invite?...`)
+    /// so the invite opens b1tch4t directly rather than the upstream app's
+    /// Universal Link. The universal helpers remain for parsing and interop.
     var sharePayloadText: String {
-        let link = universalURL?.absoluteString ?? deepLinkURL?.absoluteString ?? ""
+        let link = deepLinkURL?.absoluteString ?? ""
         return Self.sharePayloadText(
             nickname: nickname,
             link: link,
             format: String(
                 localized: "friend_invite.share_payload",
-                defaultValue: "Add me (@%1$@) on bitchat to chat privately — even offline:\n%2$@\n\nGet bitchat: %3$@",
-                comment: "Share sheet message for a personal friend invite; %1$@ is nickname, %2$@ is invite link, %3$@ is App Store URL"
+                defaultValue: "Add me (@%1$@) on b1tch4t to chat privately — even offline:\n%2$@\n\nGet b1tch4t: %3$@",
+                comment: "Share sheet message for a personal friend invite; %1$@ is nickname, %2$@ is invite link, %3$@ is project URL"
             )
         )
     }
@@ -243,7 +243,7 @@ struct FriendInvite: Equatable, Sendable {
         .union(CharacterSet(charactersIn: ".,;!?()[]<>\"'\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}"))
 
     /// Parses a FriendInvite from a URL (`https://bitchat.free/invite#...`,
-    /// legacy `https://bitchat.free/invite?...`, or `bitchat://invite?...`)
+    /// legacy `https://bitchat.free/invite?...`, or `b1tch4t://invite?...`)
     /// or from a pasted share message containing one.
     static func parse(from rawText: String) -> FriendInvite? {
         let trimmed = rawText.trimmingCharacters(in: linkTrimCharacters)
@@ -272,7 +272,7 @@ struct FriendInvite: Equatable, Sendable {
         let scheme = components.scheme?.lowercased()
         let host = components.host?.lowercased()
         let path = components.path.lowercased()
-        let isCustomScheme = scheme == "bitchat"
+        let isCustomScheme = scheme == "b1tch4t"
             && host == "invite"
         let isUniversalLink = scheme == "https"
             && (host == Self.universalHost || host == "www.\(Self.universalHost)")

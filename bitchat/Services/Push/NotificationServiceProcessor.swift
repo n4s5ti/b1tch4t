@@ -19,8 +19,8 @@ import Foundation
 import UserNotifications
 
 enum NotificationServiceProcessor {
-    static let defaultBundleID = "chat.bitchat"
-    static let fallbackTitle = "bitchat"
+    static let defaultBundleID = "chat.b1tch4t"
+    static let fallbackTitle = "b1tch4t"
     static var fallbackBody: String {
         localized("push.fallback.new_private_message", fallback: "New private message")
     }

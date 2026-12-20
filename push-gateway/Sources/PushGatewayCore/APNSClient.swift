@@ -282,7 +282,7 @@ public final class APNSClient: @unchecked Sendable {
         } else {
             aps = [
                 "alert": [
-                    "title": "bitchat",
+                    "title": "b1tch4t",
                     "body": "New private message"
                 ],
                 "sound": "default",

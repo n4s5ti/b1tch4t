@@ -330,7 +330,7 @@ struct CrewModeTests {
         #expect(CrewInvite.parse(from: "Join our crew: \(universal.absoluteString)!") == invite)
 
         let custom = try #require(invite.customSchemeURL)
-        #expect(custom.absoluteString.hasPrefix("bitchat://crew?"))
+        #expect(custom.absoluteString.hasPrefix("b1tch4t://crew?"))
         #expect(CrewInvite.parse(from: "Join our crew: \(custom.absoluteString)!") == invite)
 
         // Tamper with group name -> Schnorr signature MUST reject

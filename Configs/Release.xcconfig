@@ -6,13 +6,15 @@ MACOSX_DEPLOYMENT_TARGET = 14.0
 SWIFT_VERSION = 5.0
 SWIFT_STRICT_CONCURRENCY = complete
 
-DEVELOPMENT_TEAM = L3N5LHJD5Y
+// Intentionally unset: set DEVELOPMENT_TEAM in Local.xcconfig for your own team.
+DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Automatic
 
-PRODUCT_BUNDLE_IDENTIFIER = chat.bitchat
-APP_GROUP_ID = group.chat.bitchat
-PUSH_KEYCHAIN_GROUP = chat.bitchat.push
-SHARE_KEYCHAIN_GROUP = chat.bitchat.share
-NSE_CODE_SIGN_ENTITLEMENTS = bitchatNotificationServiceExtension/bitchatNotificationServiceExtension.entitlements
-NSE_NOTIFICATION_FILTERING_ENTITLED = YES
+PRODUCT_BUNDLE_IDENTIFIER = chat.b1tch4t
+APP_GROUP_ID = group.chat.b1tch4t
+PUSH_KEYCHAIN_GROUP = chat.b1tch4t.push
+SHARE_KEYCHAIN_GROUP = chat.b1tch4t.share
+// Non-filtering entitlements by default; the filtering entitlement is Apple-managed and not granted to this build.
+NSE_CODE_SIGN_ENTITLEMENTS = bitchatNotificationServiceExtension/bitchatNotificationServiceExtension-Local.entitlements
+NSE_NOTIFICATION_FILTERING_ENTITLED = NO
 ENABLE_HARDENED_RUNTIME[sdk=macosx*] = YES

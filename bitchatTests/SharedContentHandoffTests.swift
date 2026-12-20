@@ -184,31 +184,31 @@ struct SharedContentHandoffTests {
     @Test("App group ID prefers configured Info.plist AppGroupID and ignores unexpanded placeholders")
     func appGroupIDResolutionPrefersConfiguredValue() {
         #expect(BitchatApp.resolvedGroupID(
-            infoDictionary: ["AppGroupID": "group.chat.bitchat.TEAM123"],
-            bundleIdentifier: "chat.bitchat"
-        ) == "group.chat.bitchat.TEAM123")
+            infoDictionary: ["AppGroupID": "group.chat.b1tch4t.TEAM123"],
+            bundleIdentifier: "chat.b1tch4t"
+        ) == "group.chat.b1tch4t.TEAM123")
 
         #expect(BitchatApp.resolvedGroupID(
-            infoDictionary: ["AppGroupID": "  group.custom.bitchat  "],
-            bundleIdentifier: "chat.bitchat"
-        ) == "group.custom.bitchat")
+            infoDictionary: ["AppGroupID": "  group.custom.b1tch4t  "],
+            bundleIdentifier: "chat.b1tch4t"
+        ) == "group.custom.b1tch4t")
 
         #expect(BitchatApp.resolvedGroupID(
             infoDictionary: ["AppGroupID": "$(APP_GROUP_ID)"],
-            bundleIdentifier: "chat.bitchat.local"
-        ) == "group.chat.bitchat.local")
+            bundleIdentifier: "chat.b1tch4t.local"
+        ) == "group.chat.b1tch4t.local")
 
         #expect(BitchatApp.resolvedGroupID(
             infoDictionary: ["AppGroupID": "   "],
             bundleIdentifier: nil
-        ) == "group.chat.bitchat")
+        ) == "group.chat.b1tch4t")
     }
 
     @Test("Shared defaults are skipped when the App Group container is unavailable")
     func sharedUserDefaultsRequiresAvailableContainer() {
         var defaultsRequested = false
         let missing = BitchatApp.sharedUserDefaults(
-            groupID: "group.chat.bitchat",
+            groupID: "group.chat.b1tch4t",
             containerURLProvider: { _ in nil },
             defaultsProvider: { _ in
                 defaultsRequested = true
@@ -222,14 +222,14 @@ struct SharedContentHandoffTests {
         defer { context.defaults.removePersistentDomain(forName: context.suite) }
         var requestedGroupID: String?
         let available = BitchatApp.sharedUserDefaults(
-            groupID: "group.chat.bitchat",
+            groupID: "group.chat.b1tch4t",
             containerURLProvider: { id in
                 requestedGroupID = id
                 return URL(fileURLWithPath: "/tmp/mock-app-group")
             },
             defaultsProvider: { _ in context.defaults }
         )
-        #expect(requestedGroupID == "group.chat.bitchat")
+        #expect(requestedGroupID == "group.chat.b1tch4t")
         #expect(available === context.defaults)
     }
 }

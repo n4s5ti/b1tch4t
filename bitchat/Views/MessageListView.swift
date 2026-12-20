@@ -379,10 +379,10 @@ private struct MessageListContentView: View {
             guard MessageListExternalURLPolicy.isAllowed(url) else {
                 return .discarded
             }
-            // Handle in-app bitchat://user and bitchat://geohash links directly
+            // Handle in-app b1tch4t://user and b1tch4t://geohash links directly
             // in the list that rendered the row, so two mounted lists in split
             // layout never double-handle one tap.
-            if url.scheme?.lowercased() == "bitchat" {
+            if url.scheme?.lowercased() == "b1tch4t" {
                 handleOpenURL(url)
                 return .handled
             }
@@ -604,7 +604,7 @@ private struct MessageListContentView: View {
             }
         }
         .onOpenURL { url in
-            if url.scheme == "bitchat", url.host == "geohash" {
+            if url.scheme == "b1tch4t", url.host == "geohash" {
                 handleOpenURL(url)
             }
         }
@@ -934,7 +934,7 @@ private extension MessageListContentView {
     }
 
     func handleOpenURL(_ url: URL) {
-        guard url.scheme == "bitchat" else { return }
+        guard url.scheme == "b1tch4t" else { return }
         guard let models = appEnvironmentModels.require("MessageListContentView.handleOpenURL") else { return }
         guard !models.appChromeModel.panicWipeBlocked else { return }
         switch url.host {

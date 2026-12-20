@@ -67,7 +67,7 @@ final class AppRouteCoordinator {
     }
 
     func handleOpenURL(_ url: URL) {
-        if url.scheme == "bitchat", url.host == "share" {
+        if url.scheme == "b1tch4t", url.host == "share" {
             checkForSharedContent()
             return
         }
@@ -91,7 +91,7 @@ final class AppRouteCoordinator {
             )
             return
         }
-        if url.scheme?.lowercased() == "bitchat",
+        if url.scheme?.lowercased() == "b1tch4t",
            url.host?.lowercased() == "geohash" {
             let geohash = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
             if Geohash.isValidGeohash(geohash) {
@@ -128,7 +128,7 @@ final class AppRouteCoordinator {
                 NotificationService.meshMentionsThreadID
             ])
         case .localLink(let url):
-            if url.scheme?.lowercased() == "bitchat" {
+            if url.scheme?.lowercased() == "b1tch4t" {
                 handleOpenURL(url)
             } else {
                 openExternalURL(url)
@@ -244,7 +244,7 @@ final class AppRouteCoordinator {
     private func geohashFromDeepLink(_ deepLink: String?) -> String? {
         guard let deepLink,
               let url = URL(string: deepLink),
-              url.scheme?.lowercased() == "bitchat",
+              url.scheme?.lowercased() == "b1tch4t",
               url.host?.lowercased() == "geohash" else {
             return nil
         }

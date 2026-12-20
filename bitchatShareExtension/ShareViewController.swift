@@ -20,7 +20,7 @@ final class ShareViewController: UIViewController {
            !configured.contains("$(") {
             return configured
         }
-        return "group.chat.bitchat"
+        return "group.chat.b1tch4t"
     }()
 
     private enum Strings {

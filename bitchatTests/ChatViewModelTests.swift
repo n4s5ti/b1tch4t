@@ -776,13 +776,13 @@ struct ChatViewModelFormattingTests {
     }
 
     /// The full text and the header each build the sender's
-    /// `bitchat://user/` link. Both give the same URL, with `:` escaped.
+    /// `b1tch4t://user/` link. Both give the same URL, with `:` escaped.
     @Test @MainActor
     func senderLink_isTheSameInTheTextAndTheHeader() async throws {
         let (viewModel, _) = makeTestableViewModel()
         let senders: [(PeerID, String)] = [
-            (PeerID(str: "00000000000000b4"), "bitchat://user/00000000000000b4"),
-            (PeerID(nostr: "a1b2c3d4" + String(repeating: "0", count: 56)), "bitchat://user/nostr%3Aa1b2c3d4")
+            (PeerID(str: "00000000000000b4"), "b1tch4t://user/00000000000000b4"),
+            (PeerID(nostr: "a1b2c3d4" + String(repeating: "0", count: 56)), "b1tch4t://user/nostr%3Aa1b2c3d4")
         ]
         for (index, (peerID, expected)) in senders.enumerated() {
             let message = BitchatMessage(

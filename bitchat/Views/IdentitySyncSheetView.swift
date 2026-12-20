@@ -193,7 +193,7 @@ struct IdentitySyncSheetView: View {
     private var deviceLinkingCard: some View {
         ThemedCard {
             VStack(alignment: .leading, spacing: 10) {
-                Text(String(localized: "identity.link.title", defaultValue: "Link Mac or iPhone", comment: "Section header for linking another device to the same BitChat identity"))
+                Text(String(localized: "identity.link.title", defaultValue: "Link Mac or iPhone", comment: "Section header for linking another device to the same b1tch4t identity"))
                     .bitchatFont(size: 14, weight: .semibold)
                 Text(String(localized: "identity.link.description", defaultValue: "Share your Noise, Ed25519, and Nostr keys with your other device and sync Nostr DMs via NIP-17 self-copies.", comment: "Description of Mac/iPhone device linking"))
                     .bitchatFont(size: 11)
@@ -262,7 +262,7 @@ struct IdentitySyncSheetView: View {
                 Divider().background(palette.divider)
 
                 TextField(
-                    String(localized: "identity.link.code_placeholder", defaultValue: "Paste bitchat://link… code from primary device", comment: "Placeholder for pasting a device link code"),
+                    String(localized: "identity.link.code_placeholder", defaultValue: "Paste b1tch4t://link… code from primary device", comment: "Placeholder for pasting a device link code"),
                     text: $incomingLinkCode
                 )
                 .textFieldStyle(.roundedBorder)

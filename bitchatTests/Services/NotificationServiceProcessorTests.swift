@@ -26,15 +26,15 @@ struct NotificationServiceProcessorTests {
 
     @Test func resolvesAppGroupAndRejectsUnexpandedBuildPlaceholders() {
         #expect(
-            NotificationServiceProcessor.resolveAppGroupID(infoValue: "$(APP_GROUP_ID)", fallbackBundleID: "chat.bitchat")
-                == "group.chat.bitchat"
+            NotificationServiceProcessor.resolveAppGroupID(infoValue: "$(APP_GROUP_ID)", fallbackBundleID: "chat.b1tch4t")
+                == "group.chat.b1tch4t"
         )
         #expect(
             NotificationServiceProcessor.resolveAppGroupID(infoValue: "", fallbackBundleID: "com.custom.bitchat")
                 == "group.com.custom.bitchat"
         )
         #expect(
-            NotificationServiceProcessor.resolveAppGroupID(infoValue: "group.com.custom.bitchat", fallbackBundleID: "chat.bitchat")
+            NotificationServiceProcessor.resolveAppGroupID(infoValue: "group.com.custom.bitchat", fallbackBundleID: "chat.b1tch4t")
                 == "group.com.custom.bitchat"
         )
         #expect(
@@ -896,7 +896,7 @@ struct NotificationServiceProcessorTests {
         #expect(opened.payload.favorites.count == 80)
 
         // Receiver rejects codes exceeding the shared ceiling before decoding
-        let oversized = "bitchat://link?v=2&e=1750000300&s=aaaa&d=" + String(repeating: "A", count: DeviceLinkingService.maxLinkCodeUTF8Bytes)
+        let oversized = "b1tch4t://link?v=2&e=1750000300&s=aaaa&d=" + String(repeating: "A", count: DeviceLinkingService.maxLinkCodeUTF8Bytes)
         #expect(throws: DeviceLinkError.invalidCode) {
             _ = try service.openLinkCode(oversized, pin: offer.pin)
         }

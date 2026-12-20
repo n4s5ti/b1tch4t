@@ -519,7 +519,7 @@ struct WalkieTalkieTests {
         let stealthChannel = SystemPTTChannelManager.lockScreenChannelName(for: "@alice", isStealthMode: true)
         #expect(stealthChannel == SystemPTTChannelManager.redactedChannelName)
         #expect(!stealthChannel.contains("alice"))
-        #expect(!stealthChannel.lowercased().contains("bitchat"))
+        #expect(!stealthChannel.lowercased().contains("b1tch4t"))
 
         #expect(
             SystemPTTChannelManager.lockScreenSpeakerName(for: "alice", isStealthMode: false) == "alice"
@@ -565,7 +565,7 @@ struct WalkieTalkieTests {
         #expect(manager.restoredChannelDescriptorName(for: group.channelUUID) == "North Gate Medics · PTT")
         manager.leaveCurrentChannel()
         #expect(leftUUIDs == [group.channelUUID])
-        #expect(manager.restoredChannelDescriptorName(for: group.channelUUID) == "bitchat")
+        #expect(manager.restoredChannelDescriptorName(for: group.channelUUID) == "b1tch4t")
         manager.handleDidLeave(channelUUID: group.channelUUID)
 
         // Restored channel (iOS called didJoinChannel after relaunch while activeChannel is nil)
@@ -697,7 +697,7 @@ struct WalkieTalkieTests {
         )
         #expect(!manager.isActive)
         #expect(leftUUIDs == [dm.channelUUID])
-        #expect(manager.restoredChannelDescriptorName(for: dm.channelUUID) == "bitchat")
+        #expect(manager.restoredChannelDescriptorName(for: dm.channelUUID) == "b1tch4t")
     }
 
     private func makeIsolatedNetworkActivation(storage: UserDefaults) -> NetworkActivationService {

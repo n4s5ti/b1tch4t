@@ -276,7 +276,7 @@ struct DebugLogSheetView: View {
         #else
         let device = "unknown"
         #endif
-        return "# bitchat debug log | app=\(version)(\(build)) device=\(device) os=\"\(osVersion)\" filter_level=\(filterLevel.rawValue) filter_category=\(selectedCategory ?? "all")"
+        return "# b1tch4t debug log | app=\(version)(\(build)) device=\(device) os=\"\(osVersion)\" filter_level=\(filterLevel.rawValue) filter_category=\(selectedCategory ?? "all")"
     }
 
     private func renderedExportText() -> String {
@@ -301,7 +301,7 @@ struct DebugLogSheetView: View {
                     category: category
                 )
                 let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("bitchat-debug-\(stamp).log")
+                    .appendingPathComponent("b1tch4t-debug-\(stamp).log")
                 guard let data = text.data(using: .utf8) else { return nil }
                 try? data.write(to: url, options: .atomic)
                 return url

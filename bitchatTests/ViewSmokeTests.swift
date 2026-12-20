@@ -373,8 +373,8 @@ struct ViewSmokeTests {
         featureModels.privateConversationModel.openConversation(for: peerID)
         viewModel.verifiedFingerprints.insert(fingerprint)
 
-        let myQR = MyQRView(qrString: "bitchat://verify?name=alice&npub=npub1test")
-        let qrCode = QRCodeImage(data: "bitchat://verify?hello=world", size: 96)
+        let myQR = MyQRView(qrString: "b1tch4t://verify?name=alice&npub=npub1test")
+        let qrCode = QRCodeImage(data: "b1tch4t://verify?hello=world", size: 96)
 
         _ = mount(myQR)
         _ = mount(qrCode)
@@ -1220,7 +1220,7 @@ struct ViewSmokeTests {
             "HTTPS://EXAMPLE.COM/path",
             "cashu:cashuA_test",
             "lightning:lnbc1test",
-            "bitchat://verify?name=alice"
+            "b1tch4t://verify?name=alice"
         ]
         for raw in allowed {
             let url = try #require(URL(string: raw))

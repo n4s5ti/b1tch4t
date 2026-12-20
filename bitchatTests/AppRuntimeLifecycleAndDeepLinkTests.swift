@@ -100,7 +100,7 @@ struct AppRuntimeLifecycleAndDeepLinkTests {
 
         // Valid geohash deep link ends private chat, teleports, and clears thread notifications.
         runtime.chatViewModel.selectedPrivateChatPeer = PeerID(str: "0123456789abcdef")
-        runtime.handleOpenURL(URL(string: "bitchat://geohash/U4PRU")!)
+        runtime.handleOpenURL(URL(string: "b1tch4t://geohash/U4PRU")!)
         #expect(runtime.chatViewModel.selectedPrivateChatPeer == nil)
         let expectedChannel = ChannelID.location(GeohashChannel(level: .city, geohash: "u4pru"))
         let teleported = await TestHelpers.waitUntil(
@@ -111,7 +111,7 @@ struct AppRuntimeLifecycleAndDeepLinkTests {
         #expect(clearedThreads.withLock { $0 }.contains([NotificationService.geohashThreadID(for: "u4pru")]))
 
         // 1-character geohash deep links (precision-1 globe cells) also teleport cleanly.
-        runtime.handleOpenURL(URL(string: "bitchat://geohash/U")!)
+        runtime.handleOpenURL(URL(string: "b1tch4t://geohash/U")!)
         let expectedSingleCharChannel = ChannelID.location(GeohashChannel(level: .region, geohash: "u"))
         let teleportedSingleChar = await TestHelpers.waitUntil(
             { locationManager.selectedChannel == expectedSingleCharChannel },
@@ -122,7 +122,7 @@ struct AppRuntimeLifecycleAndDeepLinkTests {
 
         // Invalid geohash link is ignored.
         let countBefore = clearedThreads.withLock { $0.count }
-        runtime.handleOpenURL(URL(string: "bitchat://geohash/not-valid-!!!")!)
+        runtime.handleOpenURL(URL(string: "b1tch4t://geohash/not-valid-!!!")!)
         #expect(clearedThreads.withLock { $0.count } == countBefore)
 
         // Signed crew invite deep link records favorite and posts system notice.
@@ -852,7 +852,7 @@ struct AppRuntimeLifecycleAndDeepLinkTests {
         let initialPlaceModeToken = runtime.appChromeModel.requestPlaceChatModeToken
         runtime.handleNotificationResponse(
             identifier: "geo-activity-u4pru",
-            userInfo: ["deeplink": "bitchat://geohash/u4pru"]
+            userInfo: ["deeplink": "b1tch4t://geohash/u4pru"]
         )
         #expect(runtime.appChromeModel.requestPlaceChatModeToken == initialPlaceModeToken + 1)
         #expect(runtime.publicChatModel.landingRequestToken == initialPublicToken + 2)

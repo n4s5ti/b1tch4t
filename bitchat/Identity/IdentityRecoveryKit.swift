@@ -97,7 +97,7 @@ enum IdentityRecoveryError: Error, Equatable, LocalizedError {
         case .missingLocalIdentity:
             return "Local identity keys are not ready yet."
         case .invalidBackupFormat:
-            return "That doesn't look like a valid bitchat backup."
+            return "That doesn't look like a valid b1tch4t backup."
         case .decryptionFailed:
             return "Incorrect passphrase or corrupted backup."
         case .corruptedKeyMaterial:

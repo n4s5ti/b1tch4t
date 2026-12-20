@@ -23,7 +23,7 @@ import PushToTalk
 #endif
 
 #if os(iOS)
-/// Describes a bitchat walkie-talkie channel pinned to iOS system Push-to-Talk.
+/// Describes a b1tch4t walkie-talkie channel pinned to iOS system Push-to-Talk.
 struct SystemPTTChannelInfo: Equatable, Sendable {
     let channelKey: String
     let displayName: String
@@ -455,7 +455,7 @@ final class SystemPTTChannelManager: ObservableObject {
         if isStealthModeProvider() {
             return Self.redactedChannelName
         }
-        return channelNameCache.name(for: uuid) ?? "bitchat"
+        return channelNameCache.name(for: uuid) ?? "b1tch4t"
     }
 
     private func cacheChannelName(_ name: String, for uuid: UUID) {

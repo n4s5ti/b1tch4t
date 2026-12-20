@@ -92,12 +92,10 @@ struct AddFriendSheet: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let invite,
-               let qrString = invite.qrCodeURL?.absoluteString,
-               let shareURLString = invite.universalURL?.absoluteString ?? invite.deepLinkURL?.absoluteString {
+            if let invite, let shareURLString = invite.deepLinkURL?.absoluteString {
                 ThemedCard(padding: 16, spacing: 12) {
                     VStack(spacing: 12) {
-                        QRCodeImage(data: qrString, size: 220)
+                        QRCodeImage(data: shareURLString, size: 220)
                             .padding(12)
                             .background(Color.white)
                             .clipShape(RoundedRectangle(cornerRadius: palette.cardRadius, style: .continuous))
@@ -199,7 +197,7 @@ struct AddFriendSheet: View {
                 ThemedCard(padding: 10, spacing: 8) {
                     HStack(spacing: 8) {
                         TextField(
-                            String(localized: "friend_invite.paste_placeholder", defaultValue: "https://bitchat.free/invite?...", comment: "Placeholder for pasting a friend invite link"),
+                            String(localized: "friend_invite.paste_placeholder", defaultValue: "b1tch4t://invite?...", comment: "Placeholder for pasting a friend invite link"),
                             text: $inviteInput
                         )
                         .textFieldStyle(.plain)

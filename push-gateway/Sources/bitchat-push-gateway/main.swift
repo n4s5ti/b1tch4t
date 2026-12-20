@@ -7,7 +7,7 @@
 // Usage:
 //   APNS_KEY_PATH=~/Downloads/AuthKey_XXXXXXXXXX.p8 \
 //   APNS_TEAM_ID=L3N5LHJD5Y \
-//   APNS_BUNDLE_ID=chat.bitchat \
+//   APNS_BUNDLE_ID=chat.b1tch4t \
 //   swift run --package-path push-gateway
 //
 
@@ -61,7 +61,7 @@ if let explicitKeyID = env["APNS_KEY_ID"]?.trimmingCharacters(in: .whitespacesAn
 }
 
 let teamID = env["APNS_TEAM_ID"] ?? "L3N5LHJD5Y"
-let bundleID = env["APNS_BUNDLE_ID"] ?? "chat.bitchat"
+let bundleID = env["APNS_BUNDLE_ID"] ?? "chat.b1tch4t"
 let port = UInt16(env["PORT"] ?? "8787") ?? 8787
 let internalPort: UInt16? = {
     guard let raw = env["INTERNAL_PORT"]?.trimmingCharacters(in: .whitespacesAndNewlines),

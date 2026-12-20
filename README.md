@@ -1,6 +1,16 @@
-<img width="256" height="256" alt="icon_128x128@2x" src="https://github.com/user-attachments/assets/90133f83-b4f6-41c6-aab9-25d0859d2a47" />
+<img width="128" height="128" alt="b1tch4t" src="bitchat/Assets.xcassets/AppIcon.appiconset/icon_1024x1024.png" />
 
-## bitchat
+# b1tch4t
+
+A fork of [BitChat](https://github.com/permissionlesstech/bitchat) for a personal Bluetooth mesh. The Apple app and the [Linux `b1t` CLI](linux/README.md) use a shared local discovery profile. The App Store build uses different identifiers.
+
+**Not yet a closed network.** Linux checks signed announcements against the device roster. The Apple app does not yet enforce that roster, and internet transports are still present.
+
+For an Apple build, supply `bitchat/PrivateMesh.json` as described in the [profile instructions](linux/README.md#receive-a-signed-announcement). Keep this file out of Git. `just check-ios-linux` checks the Swift source without signing or packaging an app.
+
+## Upstream BitChat
+
+The following description and store links refer to the original project, not this fork.
 
 A decentralized peer-to-peer messaging app with dual transport architecture: local Bluetooth mesh networks for offline communication and internet-based Nostr protocol for global reach. No accounts, no phone numbers, no central servers. It's the side-groupchat.
 

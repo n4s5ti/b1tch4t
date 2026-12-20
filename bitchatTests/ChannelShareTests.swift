@@ -26,7 +26,7 @@ struct ChannelShareTests {
     @Test func payloadIncludesGeohashDeepLinkAndStoreURL() {
         let text = ChannelShare.payload(forGeohash: "u4pru")
         #expect(text.contains("#u4pru"))
-        #expect(text.contains("bitchat://geohash/u4pru"))
+        #expect(text.contains("b1tch4t://geohash/u4pru"))
         #expect(text.contains(ChannelShare.appStoreURL))
         #expect(!text.lowercased().contains("i'm in"))
     }
@@ -46,7 +46,7 @@ struct ChannelShareTests {
             let text = ChannelShare.payload(forGeohash: "u4pru", format: format)
             let links = detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
                 .compactMap { $0.url?.absoluteString }
-            #expect(links.contains("bitchat://geohash/u4pru"), "\(locale): deep link not intact in \(links)")
+            #expect(links.contains("b1tch4t://geohash/u4pru"), "\(locale): deep link not intact in \(links)")
             #expect(links.contains(ChannelShare.appStoreURL), "\(locale): store link not intact in \(links)")
             #expect(
                 Self.allHashtagsAreStandalone("#u4pru", in: text),
@@ -71,7 +71,7 @@ struct ChannelShareTests {
                 nostrIdentity: nostrIdentity
             )
         )
-        let inviteLink = try #require(invite.universalURL?.absoluteString)
+        let inviteLink = try #require(invite.deepLinkURL?.absoluteString)
 
         let formats = try Self.catalogFormats(
             forKey: "friend_invite.share_payload",

@@ -374,7 +374,7 @@ final class PrivateConversationModel {
               ) else {
             return nil
         }
-        return invite.universalURL
+        return invite.customSchemeURL
     }
 
     @discardableResult

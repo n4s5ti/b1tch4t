@@ -13,7 +13,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>bitchat</string>
+	<string>b1tch4t</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -31,7 +31,7 @@
 		<dict>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>bitchat</string>
+				<string>b1tch4t</string>
 			</array>
 		</dict>
 	</array>
@@ -57,28 +57,28 @@
 		</dict>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>bitchat uses Bluetooth to create a secure mesh network for chatting with nearby people.</string>
+	<string>b1tch4t uses Bluetooth to create a secure mesh network for chatting with nearby people.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>bitchat uses Bluetooth to discover and connect with other people nearby.</string>
+	<string>b1tch4t uses Bluetooth to discover and connect with other people nearby.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>bitchat uses the camera to scan QR codes to verify peers or add friends, and to take photos to share in mesh chats.</string>
+	<string>b1tch4t uses the camera to scan QR codes to verify peers or add friends, and to take photos to share in mesh chats.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>bitchat uses your location to compute optional geohash channels, bridge cells, nearby place labels, and opt-in end-to-end encrypted Crew Radar pins.</string>
+	<string>b1tch4t uses your location to compute optional geohash channels, bridge cells, nearby place labels, and opt-in end-to-end encrypted Crew Radar pins.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>bitchat uses the microphone while you record voice notes or hold live push-to-talk, then sends that audio to your selected mesh conversation.</string>
+	<string>b1tch4t uses the microphone while you record voice notes or hold live push-to-talk, then sends that audio to your selected mesh conversation.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>bitchat lets you pick images from your photo library to share with nearby peers.</string>
+	<string>b1tch4t lets you pick images from your photo library to share with nearby peers.</string>
 	<key>NSNearbyInteractionUsageDescription</key>
-	<string>bitchat uses Ultra Wideband to show centimeter-accurate direction on Crew Radar and physically verify nearby peers.</string>
+	<string>b1tch4t uses Ultra Wideband to show centimeter-accurate direction on Crew Radar and physically verify nearby peers.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>bitchat uses direct peer-to-peer Wi-Fi to transfer encrypted photos and files faster with nearby peers without internet.</string>
+	<string>b1tch4t uses direct peer-to-peer Wi-Fi to transfer encrypted photos and files faster with nearby peers without internet.</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_bitchat-bulk._tcp</string>
+		<string>_b1tch4t-bulk._tcp</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>chat.bitchat.refresh</string>
+		<string>chat.b1tch4t.refresh</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

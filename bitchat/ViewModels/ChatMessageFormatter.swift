@@ -95,7 +95,7 @@ final class ChatMessageFormatter {
         if message.sender != "system" {
             let (baseName, suffix) = message.sender.splitSuffix()
             let fontWeight: Font.Weight = isSelf ? .bold : .medium
-            let senderLink = message.senderPeerID.flatMap { URL(string: "bitchat://user/\($0.toPercentEncoded())") }
+            let senderLink = message.senderPeerID.flatMap { URL(string: "b1tch4t://user/\($0.toPercentEncoded())") }
             let senderStyle = AttributeContainer.chatStyle(
                 foregroundColor: baseColor,
                 font: .bitchatSystem(size: 14, weight: fontWeight, design: design),
@@ -313,7 +313,7 @@ final class ChatMessageFormatter {
                         } else if type == "hashtag" {
                             let token = String(matchText.dropFirst()).lowercased()
                             let isGeohash = (2...12).contains(token.count) && token.allSatisfy { Self.allowedGeohashChars.contains($0) }
-                            let geohashURL = isGeohash ? URL(string: "bitchat://geohash/\(token)") : nil
+                            let geohashURL = isGeohash ? URL(string: "b1tch4t://geohash/\(token)") : nil
 
                             let tagStyle = AttributeContainer.chatStyle(
                                 foregroundColor: baseColor,
@@ -419,7 +419,7 @@ final class ChatMessageFormatter {
 
         var result = AttributedString()
         let (baseName, suffix) = message.sender.splitSuffix()
-        let senderLink = message.senderPeerID.flatMap { URL(string: "bitchat://user/\($0.toPercentEncoded())") }
+        let senderLink = message.senderPeerID.flatMap { URL(string: "b1tch4t://user/\($0.toPercentEncoded())") }
         let senderStyle = AttributeContainer.chatStyle(
             foregroundColor: baseColor,
             font: .bitchatSystem(size: 12, weight: .semibold, design: design),
@@ -624,7 +624,7 @@ final class ChatMessageFormatter {
                     } else if type == "hashtag" {
                         let token = String(matchText.dropFirst()).lowercased()
                         let isGeohash = (2...12).contains(token.count) && token.allSatisfy { Self.allowedGeohashChars.contains($0) }
-                        let geohashURL = isGeohash ? URL(string: "bitchat://geohash/\(token)") : nil
+                        let geohashURL = isGeohash ? URL(string: "b1tch4t://geohash/\(token)") : nil
                         let tagStyle = AttributeContainer.chatStyle(
                             foregroundColor: isGeohash ? linkColor : bodyColor,
                             font: .bitchatSystem(size: 15, weight: isGeohash ? .medium : .regular, design: design),
@@ -697,7 +697,7 @@ final class ChatMessageFormatter {
 
         var result = AttributedString()
         let (baseName, suffix) = message.sender.splitSuffix()
-        let senderLink = message.senderPeerID.flatMap { URL(string: "bitchat://user/\($0.toPercentEncoded())") }
+        let senderLink = message.senderPeerID.flatMap { URL(string: "b1tch4t://user/\($0.toPercentEncoded())") }
         let senderStyle = AttributeContainer.chatStyle(
             foregroundColor: baseColor,
             font: .bitchatSystem(size: 14, weight: isSelf ? .bold : .medium, design: design),

@@ -559,13 +559,13 @@ struct TorIsolationAndRoutingFixTests {
     func qrVerificationValidationRescanRecoveryAndFingerprintAssertion() throws {
         // 1. `VerificationQR.fromURL` version check (`v == 1` only).
         let validURL = try #require(
-            URL(string: "bitchat://verify?v=1&noise=aa&sign=bb&nick=alice&ts=1700000000&nonce=cc&sig=dd")
+            URL(string: "b1tch4t://verify?v=1&noise=aa&sign=bb&nick=alice&ts=1700000000&nonce=cc&sig=dd")
         )
         let v0URL = try #require(
-            URL(string: "bitchat://verify?v=0&noise=aa&sign=bb&nick=alice&ts=1700000000&nonce=cc&sig=dd")
+            URL(string: "b1tch4t://verify?v=0&noise=aa&sign=bb&nick=alice&ts=1700000000&nonce=cc&sig=dd")
         )
         let v2URL = try #require(
-            URL(string: "bitchat://verify?v=2&noise=aa&sign=bb&nick=alice&ts=1700000000&nonce=cc&sig=dd")
+            URL(string: "b1tch4t://verify?v=2&noise=aa&sign=bb&nick=alice&ts=1700000000&nonce=cc&sig=dd")
         )
         #expect(VerificationService.VerificationQR.fromURL(validURL)?.v == 1)
         #expect(VerificationService.VerificationQR.fromURL(v0URL) == nil)

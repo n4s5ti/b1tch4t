@@ -2,7 +2,7 @@
 // CrewInvite.swift
 // bitchat
 //
-// Dual-scheme universal invite links & QR payloads (`bitchat://crew?...` and
+// Dual-scheme universal invite links & QR payloads (`b1tch4t://crew?...` and
 // `https://bitchat.free/crew?...` / `#...`, App Clip ready) for instant Offline Crew
 // Mode onboarding at trailheads, festivals, trips, and emergencies.
 //
@@ -122,7 +122,7 @@ struct CrewInvite: Equatable, Sendable {
     func universalURL(useFragment: Bool) -> URL? {
         buildURL(scheme: "https", host: Self.universalHost, path: Self.path, useFragment: useFragment)
     }
-    var customSchemeURL: URL? { buildURL(scheme: "bitchat", host: "crew", path: "", useFragment: false) }
+    var customSchemeURL: URL? { buildURL(scheme: "b1tch4t", host: "crew", path: "", useFragment: false) }
 
     private func buildURL(scheme: String, host: String, path: String, useFragment: Bool) -> URL? {
         let queryItems = [
@@ -156,7 +156,7 @@ struct CrewInvite: Equatable, Sendable {
         let host = url.host?.lowercased()
         let path = url.path.lowercased()
         let isValidRoute: Bool
-        if scheme == "bitchat" && host == "crew" {
+        if scheme == "b1tch4t" && host == "crew" {
             isValidRoute = true
         } else if scheme == "https",
                   (host == universalHost || host == "www.\(universalHost)"),
@@ -220,7 +220,7 @@ struct CrewInvite: Equatable, Sendable {
         if let directURL = URL(string: trimmed), let invite = parse(url: directURL) {
             return invite
         }
-        // Scan whitespace-delimited tokens for an embedded bitchat://crew or https://bitchat.free/crew URL
+        // Scan whitespace-delimited tokens for an embedded b1tch4t://crew or https://bitchat.free/crew URL
         for token in trimmed.split(whereSeparator: { $0.isWhitespace }) {
             let cleaned = String(token).trimmingCharacters(in: CharacterSet(charactersIn: "()[]<>.,;\"'!?"))
             if let url = URL(string: cleaned), let invite = parse(url: url) {

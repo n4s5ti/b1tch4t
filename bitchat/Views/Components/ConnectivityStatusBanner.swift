@@ -118,7 +118,7 @@ struct ConnectivityStatusBanner: View {
         case .panicWipeBlocked:
             return String(
                 localized: "content.banner.panic_blocked",
-                defaultValue: "wipe incomplete — some data may remain. quit and reopen bitchat to retry.",
+                defaultValue: "wipe incomplete — some data may remain. quit and reopen b1tch4t to retry.",
                 comment: "Banner shown when a panic wipe did not fully commit; relaunching the app retries the wipe"
             )
         case .bluetoothOff:
