@@ -22,7 +22,7 @@ Every packet on the mesh is a frame with a fixed header, optional recipient, opt
 3. Implement `encode` and `decode` for version 1 and version 2 frames, with every multi-byte integer in the byte order the vectors show.
 4. Implement padding and unpadding with upstream's block sizes, for both the wire and the signing variants present in the `padding` vector group.
 5. Implement peer ID derivation from a Noise static public key.
-6. Provide the exact byte sequence that a signature covers, which is the packet encoded with TTL set to 0 as upstream does, so that a later task can sign and verify. Confirm it against the `signatureHex` of the signed vectors using the signing seed in the `inputs` group.
+6. Produce the exact signing bytes with TTL zero, RSR and signature flags cleared, no signature bytes and signing padding applied. Compare against all three `wirePayloadInterop.signingPreimageHex` values and verify each published signature with the public key derived from `inputs.signingSeed`, including after relay. Verify locally generated signatures against the same preimages rather than requiring them to equal the published signatures. The `binaryProtocol` signatures are sequential sample bytes for round-trip tests only.
 7. Return typed errors for truncated input, impossible lengths and unsupported versions. Decoding MUST NOT panic on any input because the node will parse bytes from any radio in range.
 8. Preserve received payload bytes exactly across decode and re-encode, including compressed payloads, since relays must forward what they received.
 

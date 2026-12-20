@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use mesh_codec::fragment::{
     DEFAULT_CHUNK_SIZE, DEFAULT_LIFETIME, FragmentError, HEADER_LEN, Limits, MAX_CHUNK_SIZE,
-    MAX_FRAGMENTS, MIN_CHUNK_SIZE, Reassembler, fragment,
+    MAX_FRAGMENTS, MAX_FRAME_OVERHEAD, MIN_CHUNK_SIZE, Reassembler, fragment, fragment_ble,
+    max_frame_len,
 };
 use mesh_codec::frame::{
     FLAG_HAS_RECIPIENT, FLAG_HAS_ROUTE, FLAG_HAS_SIGNATURE, FLAG_RSR, Frame, MessageType,
@@ -179,7 +180,7 @@ fn routed_frame_keeps_addressing_in_every_fragment() {
 #[test]
 fn chunk_size_must_be_one_a_receiver_accepts() {
     let inner = message(SENDER, 500);
-    for chunk_size in [0, MIN_CHUNK_SIZE - 1, MAX_CHUNK_SIZE + 1, usize::MAX] {
+    for chunk_size in [MAX_CHUNK_SIZE + 1, usize::MAX] {
         assert!(matches!(
             fragment(&inner, chunk_size, [1; 8]),
             Err(FragmentError::InvalidChunkSize { chunk_size: c }) if c == chunk_size
@@ -379,32 +380,30 @@ fn purge_discards_exactly_the_expired_sets() {
         0
     );
     assert_eq!(reassembler.pending_sets(), 2);
-    assert_eq!(reassembler.purge_expired(t0 + lifetime), 1);
+    assert_eq!(reassembler.purge_expired(t0 + lifetime), 0);
+    assert_eq!(
+        reassembler.purge_expired(t0 + lifetime + Duration::from_nanos(1)),
+        1
+    );
     assert_eq!(reassembler.pending_sets(), 1);
     assert_eq!(reassembler.buffered_bytes(), data_len(&young[0]));
-    assert_eq!(reassembler.purge_expired(t0 + Duration::from_secs(16)), 1);
+    assert_eq!(reassembler.purge_expired(t0 + Duration::from_secs(17)), 1);
     assert_eq!(reassembler.pending_sets(), 0);
     assert_eq!(reassembler.buffered_bytes(), 0);
 }
 
 #[test]
-fn new_fragments_do_not_extend_a_sets_lifetime() {
-    let (_, fragments) = train(1);
+fn each_new_chunk_renews_a_sets_lifetime() {
+    let (inner, fragments) = train(1);
     let t0 = Instant::now();
     let mut reassembler = Reassembler::default();
-    reassembler.accept(&fragments[0], t0).expect("accepted");
-    reassembler
-        .accept(&fragments[1], t0 + Duration::from_secs(20))
-        .expect("accepted");
-    reassembler
-        .accept(&fragments[2], t0 + Duration::from_secs(29))
-        .expect("accepted");
-    // The set started at t0, so at t0 + 30 s it is gone and this starts anew.
-    reassembler
-        .accept(&fragments[3], t0 + DEFAULT_LIFETIME)
-        .expect("accepted");
-    assert_eq!(reassembler.pending_sets(), 1);
-    assert_eq!(reassembler.buffered_bytes(), data_len(&fragments[3]));
+    let mut yielded = Vec::new();
+    // 20 s apart: more than the lifetime from the first chunk to the last.
+    for (n, f) in fragments.iter().enumerate() {
+        let at = t0 + Duration::from_secs(20 * n as u64);
+        yielded.extend(reassembler.accept(f, at).expect("accepted"));
+    }
+    assert_eq!(yielded, vec![inner]);
 }
 
 #[test]
@@ -464,46 +463,72 @@ fn concurrent_sets_are_capped_and_refusal_keeps_existing_sets() {
 }
 
 #[test]
-fn set_size_is_capped_and_refusal_keeps_the_set() {
-    let limits = Limits {
-        max_set_bytes: 100,
-        ..Limits::default()
-    };
-    let (_, fragments) = train(1);
+fn set_size_is_capped_by_its_claimed_type_and_refusal_keeps_the_set() {
+    let announce = u8::from(MessageType::Announce);
+    let limit = max_frame_len(MessageType::Announce);
+    assert_eq!(limit, 4096 + MAX_FRAME_OVERHEAD);
+    assert_eq!(
+        max_frame_len(MessageType::Message),
+        128 * 1024 + MAX_FRAME_OVERHEAD
+    );
+    let chunk = vec![0u8; MAX_CHUNK_SIZE];
     let now = Instant::now();
-    let mut reassembler = Reassembler::new(limits);
-    reassembler.accept(&fragments[0], now).expect("accepted");
+    let mut reassembler = Reassembler::default();
+    for index in 0..5 {
+        reassembler
+            .accept(&raw(SENDER, [1; 8], index, 8, announce, &chunk), now)
+            .expect("accepted");
+    }
+    let held = 5 * MAX_CHUNK_SIZE;
     assert!(matches!(
-        refusal(reassembler.accept(&fragments[1], now)),
-        FragmentError::SetTooLarge {
-            bytes: 128,
-            limit: 100
-        }
+        refusal(reassembler.accept(&raw(SENDER, [1; 8], 5, 8, announce, &chunk), now)),
+        FragmentError::SetTooLarge { bytes, limit: l } if bytes == held + MAX_CHUNK_SIZE && l == limit
     ));
-    assert_eq!(reassembler.buffered_bytes(), 64);
-    // A smaller chunk still fits under the cap.
-    reassembler.accept(&fragments[3], now).expect("accepted");
-    assert_eq!(reassembler.buffered_bytes(), 64 + 30);
+    assert_eq!(reassembler.buffered_bytes(), held);
     assert_eq!(reassembler.pending_sets(), 1);
+
+    // A chunk that still fits is taken, up to the limit exactly.
+    let rest = vec![0u8; limit - held];
+    reassembler
+        .accept(&raw(SENDER, [1; 8], 6, 8, announce, &rest), now)
+        .expect("accepted");
+    assert_eq!(reassembler.buffered_bytes(), limit);
+    assert!(matches!(
+        refusal(reassembler.accept(&raw(SENDER, [1; 8], 7, 8, announce, b"x"), now)),
+        FragmentError::SetTooLarge { bytes, .. } if bytes == limit + 1
+    ));
+
+    // The same chunks claiming a larger type are no problem.
+    for index in 0..7 {
+        reassembler
+            .accept(&raw(SENDER, [2; 8], index, 8, MESSAGE, &chunk), now)
+            .expect("accepted");
+    }
 }
 
 #[test]
-fn first_fragment_over_the_set_cap_creates_no_set() {
+fn large_type_sets_are_still_bounded_by_the_aggregate() {
     let limits = Limits {
-        max_set_bytes: 50,
+        max_total_bytes: 3000,
         ..Limits::default()
     };
-    let (_, fragments) = train(1);
+    let file_transfer = u8::from(MessageType::FileTransfer);
+    let chunk = vec![0u8; MAX_CHUNK_SIZE];
+    let now = Instant::now();
     let mut reassembler = Reassembler::new(limits);
+    for index in 0..2 {
+        reassembler
+            .accept(&raw(SENDER, [1; 8], index, 9, file_transfer, &chunk), now)
+            .expect("accepted");
+    }
     assert!(matches!(
-        refusal(reassembler.accept(&fragments[0], Instant::now())),
-        FragmentError::SetTooLarge {
-            bytes: 64,
-            limit: 50
+        refusal(reassembler.accept(&raw(SENDER, [1; 8], 2, 9, file_transfer, &chunk), now)),
+        FragmentError::BufferFull {
+            bytes: 3801,
+            limit: 3000
         }
     ));
-    assert_eq!(reassembler.pending_sets(), 0);
-    assert_eq!(reassembler.buffered_bytes(), 0);
+    assert_eq!(reassembler.buffered_bytes(), 2 * MAX_CHUNK_SIZE);
 }
 
 #[test]
@@ -530,7 +555,7 @@ fn total_buffered_bytes_are_capped_and_expiry_frees_them() {
     assert_eq!(reassembler.buffered_bytes(), 128);
     assert_eq!(reassembler.pending_sets(), 2);
 
-    let later = t0 + DEFAULT_LIFETIME;
+    let later = t0 + DEFAULT_LIFETIME + Duration::from_nanos(1);
     reassembler.accept(&a[1], later).expect("accepted");
     assert_eq!(reassembler.pending_sets(), 1);
     assert_eq!(reassembler.buffered_bytes(), 64);
@@ -698,6 +723,208 @@ fn mismatched_sender_does_not_block_a_valid_retry() {
     assert_eq!(reassembler.accept(&frame, now).unwrap(), Some(inner));
 }
 
+fn routed(payload_len: usize) -> Frame {
+    Frame {
+        version: 2,
+        ttl: 7,
+        flags: FLAG_HAS_RECIPIENT | FLAG_HAS_ROUTE,
+        recipient_id: Some([0x99; 8]),
+        route: vec![[0xaa; 8], [0xbb; 8]],
+        ..message(SENDER, payload_len)
+    }
+}
+
+#[test]
+fn accept_keeps_the_original_ttl_and_accept_ble_zeroes_it() {
+    let (inner, fragments) = train(1);
+    assert_eq!(inner.ttl, 5);
+    let now = Instant::now();
+    let mut generic = Reassembler::default();
+    let mut ble = Reassembler::default();
+    let (last, rest) = fragments.split_last().expect("not empty");
+    for f in rest {
+        assert_eq!(generic.accept(f, now).expect("accepted"), None);
+        assert_eq!(ble.accept_ble(f, now).expect("accepted"), None);
+    }
+
+    let kept = generic
+        .accept(last, now)
+        .expect("accepted")
+        .expect("complete");
+    assert_eq!(kept, inner);
+    let zeroed = ble
+        .accept_ble(last, now)
+        .expect("accepted")
+        .expect("complete");
+    assert_eq!(zeroed.ttl, 0);
+    assert_eq!(
+        Frame {
+            ttl: inner.ttl,
+            ..zeroed
+        },
+        inner
+    );
+    // A repeat of a delivered set yields nothing on either path.
+    assert_eq!(ble.accept_ble(last, now).expect("accepted"), None);
+
+    // A frame that fits one fragment is zeroed too.
+    let lone = fragment(&message(SENDER, 20), DEFAULT_CHUNK_SIZE, [2; 8]).expect("fragments");
+    let zeroed = ble
+        .accept_ble(&lone[0], now)
+        .expect("accepted")
+        .expect("complete");
+    assert_eq!(zeroed.ttl, 0);
+}
+
+#[test]
+fn chunk_size_below_the_minimum_is_raised_and_above_the_maximum_refused() {
+    let inner = message(SENDER, 500);
+    let floor = fragment(&inner, MIN_CHUNK_SIZE, [1; 8]).expect("fragments");
+    for chunk_size in [0, 1, MIN_CHUNK_SIZE - 1] {
+        assert_eq!(
+            fragment(&inner, chunk_size, [1; 8]).expect("fragments"),
+            floor
+        );
+    }
+    for chunk_size in [MAX_CHUNK_SIZE + 1, usize::MAX] {
+        assert!(matches!(
+            fragment(&inner, chunk_size, [1; 8]),
+            Err(FragmentError::InvalidChunkSize { chunk_size: c }) if c == chunk_size
+        ));
+        assert!(matches!(
+            fragment_ble(&inner, 4096, Some(chunk_size), [1; 8]),
+            Err(FragmentError::InvalidChunkSize { chunk_size: c }) if c == chunk_size
+        ));
+    }
+    let raised = fragment_ble(&inner, 512, Some(10), [1; 8]).expect("fragments");
+    assert_eq!(raised, floor);
+}
+
+#[test]
+fn ble_plan_sizes_routed_fragments_from_the_link() {
+    let inner = routed(600);
+    // Two hops: a 17 byte route, so 16 + 8 + 8 + 17 + 13 + 16 = 78 bytes of
+    // fixed overhead, as upstream's planner counts it.
+    for mtu in [200, 512] {
+        let fragments = fragment_ble(&inner, mtu, None, [5; 8]).expect("fragments");
+        assert!(fragments.len() > 1);
+        assert_eq!(data_len(&fragments[0]), mtu - 78);
+        for f in &fragments {
+            assert!(f.encode(false).expect("encodes").len() <= mtu);
+        }
+
+        let now = Instant::now();
+        let mut reassembler = Reassembler::default();
+        let mut out = None;
+        for f in &fragments {
+            out = reassembler.accept(f, now).expect("accepted");
+        }
+        assert_eq!(out, Some(inner.clone()));
+    }
+    // The allowance upstream leaves means a frame padded to a block still
+    // fits the 512 byte link.
+    let fragments = fragment_ble(&inner, 512, None, [5; 8]).expect("fragments");
+    assert!(fragments[0].encode(true).expect("encodes").len() <= 512);
+}
+
+#[test]
+fn ble_plan_fits_unrouted_fragments_to_the_link() {
+    let inner = message(SENDER, 2000);
+    let roomy = fragment_ble(&inner, 512, None, [6; 8]).expect("fragments");
+    assert_eq!(data_len(&roomy[0]), DEFAULT_CHUNK_SIZE);
+
+    // 14 header + 8 sender + 13 fragment header leave 265 bytes of 300.
+    let tight = fragment_ble(&inner, 300, None, [6; 8]).expect("fragments");
+    assert_eq!(data_len(&tight[0]), 265);
+    assert_eq!(tight[0].encode(false).expect("encodes").len(), 300);
+    assert!(tight.iter().all(|f| f.encode(false).unwrap().len() <= 300));
+}
+
+#[test]
+fn ble_plan_fails_instead_of_exceeding_the_link() {
+    // The smallest chunk is 64 bytes: 16 + 8 + 8 + 17 + 13 + 64 = 126.
+    assert!(matches!(
+        fragment_ble(&routed(600), 100, None, [7; 8]),
+        Err(FragmentError::LinkBudget {
+            needed: 126,
+            mtu: 100
+        })
+    ));
+    // A caller's chunk size is honored or refused, never shrunk: 14 + 8 + 13 + 400.
+    assert!(matches!(
+        fragment_ble(&message(SENDER, 2000), 300, Some(400), [7; 8]),
+        Err(FragmentError::LinkBudget {
+            needed: 435,
+            mtu: 300
+        })
+    ));
+    fragment_ble(&message(SENDER, 2000), 435, Some(400), [7; 8]).expect("fits exactly");
+}
+
+#[test]
+fn slow_large_transfer_completes_because_each_new_chunk_renews_the_lifetime() {
+    let inner = Frame {
+        version: 2,
+        message_type: MessageType::FileTransfer,
+        payload: (0..=250u8).cycle().take(1024 * 1024).collect(),
+        ..message(SENDER, 0)
+    };
+    let fragments = fragment_ble(&inner, 512, None, [8; 8]).expect("fragments");
+    assert!(fragments.len() > 2_200);
+
+    // One chunk every 20 s: the set outlives its 30 s lifetime many times over.
+    let t0 = Instant::now();
+    let mut reassembler = Reassembler::default();
+    let mut yielded = Vec::new();
+    for (n, f) in fragments.iter().enumerate() {
+        let at = t0 + Duration::from_secs(20 * n as u64);
+        yielded.extend(reassembler.accept(f, at).expect("accepted"));
+    }
+    assert_eq!(yielded, vec![inner]);
+    assert_eq!(reassembler.pending_sets(), 0);
+    assert_eq!(reassembler.buffered_bytes(), 0);
+}
+
+#[test]
+fn repeated_chunks_do_not_renew_the_lifetime() {
+    let (_, fragments) = train(1);
+    let secs = Duration::from_secs;
+    let t0 = Instant::now();
+    let mut reassembler = Reassembler::default();
+    reassembler.accept(&fragments[0], t0).expect("accepted");
+    reassembler
+        .accept(&fragments[1], t0 + secs(20))
+        .expect("accepted");
+
+    // Repeats and a forged repeat, 29 s after the last new chunk.
+    assert_eq!(
+        reassembler
+            .accept(&fragments[0], t0 + secs(25))
+            .expect("accepted"),
+        None
+    );
+    let mut forged = fragments[1].clone();
+    *forged.payload.last_mut().expect("has data") ^= 0xFF;
+    assert!(matches!(
+        refusal(reassembler.accept(&forged, t0 + secs(45))),
+        FragmentError::ConflictingDuplicate { index: 1 }
+    ));
+    assert_eq!(
+        reassembler
+            .accept(&fragments[1], t0 + secs(49))
+            .expect("accepted"),
+        None
+    );
+    assert_eq!(reassembler.pending_sets(), 1);
+
+    // Repeats do not keep the set alive beyond the last 30 s of progress.
+    reassembler
+        .accept(&fragments[2], t0 + secs(51))
+        .expect("accepted");
+    assert_eq!(reassembler.pending_sets(), 1);
+    assert_eq!(reassembler.buffered_bytes(), data_len(&fragments[2]));
+}
+
 proptest! {
     #[test]
     fn shuffled_fragments_reassemble(
@@ -738,7 +965,6 @@ proptest! {
         let limits = Limits {
             max_sets: 3,
             max_set_fragments: 5,
-            max_set_bytes: 64,
             max_total_bytes: 100,
             lifetime: DEFAULT_LIFETIME,
         };

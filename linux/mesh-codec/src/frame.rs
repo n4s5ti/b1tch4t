@@ -165,7 +165,7 @@ impl MessageType {
 
     /// Largest decoded payload accepted for the type, compressed or not
     /// (upstream `PacketPayloadLimits.maxPayloadBytes`).
-    fn max_payload_len(self) -> usize {
+    pub(crate) fn max_payload_len(self) -> usize {
         match self {
             Self::FileTransfer | Self::NoiseEncrypted => MAX_FRAMED_PAYLOAD,
             Self::Message | Self::GroupMessage | Self::Unknown(_) => 128 * 1024,

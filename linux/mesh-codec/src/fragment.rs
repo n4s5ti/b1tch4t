@@ -18,13 +18,14 @@
 //! Fragments come from unauthenticated radios, so the [`Reassembler`] treats
 //! them as hostile. A set is keyed by the sender *and* the fragment ID, so one
 //! peer cannot disturb another's set by reusing an ID. Memory is bounded by
-//! [`Limits`]: the number of concurrent sets, the fragments and the bytes of a
-//! set, and the bytes of all sets together. Chunks are stored sparsely, so a
-//! fragment that declares a huge `total` costs only its own bytes. An
-//! incomplete set is discarded once its lifetime has passed. The lifetime runs
-//! from the first fragment and is not renewed, so a trickle of fragments
-//! cannot hold a slot, unlike upstream, which renews it on every new chunk.
-//! The clock is a parameter so expiry needs no sleeping.
+//! [`Limits`]: the number of concurrent sets, the fragments of a set, and the
+//! bytes of all sets together, and a set may hold no more than
+//! [`max_frame_len`] bytes for the type it claims. Chunks are stored sparsely,
+//! so a fragment that declares a huge `total` costs only its own bytes. An
+//! incomplete set is discarded once its lifetime has passed since its last new
+//! chunk, as upstream does, so a slow transfer of a large file survives while
+//! repeated chunks cannot hold a slot. The clock is a parameter so expiry
+//! needs no sleeping.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
@@ -48,20 +49,29 @@ pub const MAX_CHUNK_SIZE: usize = 1280 - HEADER_LEN;
 pub const MAX_FRAGMENTS: usize = 10_000;
 /// How long an incomplete set is kept, as upstream.
 pub const DEFAULT_LIFETIME: Duration = Duration::from_secs(30);
+/// Everything but its payload a frame can carry, as upstream sizes it: the v2
+/// header, sender and recipient, the widest route (255 hops), the compressed
+/// size field, a signature and the most padding.
+pub const MAX_FRAME_OVERHEAD: usize = 16 + 8 + 8 + 1 + 255 * 8 + 4 + 64 + 255;
+
+/// Largest encoded frame, padding included, that can still decode as
+/// `message_type`: what a set of fragments claiming that type may hold
+/// (upstream `PacketPayloadLimits.maxFrameBytes`).
+pub fn max_frame_len(message_type: MessageType) -> usize {
+    message_type.max_payload_len() + MAX_FRAME_OVERHEAD
+}
 
 /// Why a frame could not be fragmented, or a fragment was refused.
 ///
 /// A refused fragment never disturbs the sets already being assembled.
 #[derive(Debug, Error)]
 pub enum FragmentError {
-    #[error(
-        "chunk size {chunk_size} is outside {}..={}",
-        MIN_CHUNK_SIZE,
-        MAX_CHUNK_SIZE
-    )]
+    #[error("chunk size {chunk_size} is over the {} byte maximum", MAX_CHUNK_SIZE)]
     InvalidChunkSize { chunk_size: usize },
     #[error("frame needs {needed} fragments, at most {limit} are allowed")]
     TooManyFragments { needed: usize, limit: usize },
+    #[error("largest fragment takes {needed} bytes, over the {mtu} byte link limit")]
+    LinkBudget { needed: usize, mtu: usize },
     #[error("a fragment cannot carry another fragment")]
     NestedFragment,
     #[error("frame of type {0:#04x} is not a fragment")]
@@ -95,21 +105,25 @@ pub enum FragmentError {
 
 /// Splits `frame` into fragment frames of at most `chunk_size` data bytes.
 ///
-/// The frame is carried as [`Frame::encode`] writes it, unpadded; a receiver
-/// strips padding either way. Fragments inherit the frame's sender, recipient,
-/// route, timestamp, TTL and RSR bit, and are unsigned. A frame that is itself
-/// a fragment is refused, as upstream's receivers drop nested fragments.
+/// A `chunk_size` below [`MIN_CHUNK_SIZE`] is raised to it, as upstream's
+/// planner does; one above [`MAX_CHUNK_SIZE`] is refused, because receivers
+/// drop the fragment frames it would make. The frame is carried as
+/// [`Frame::encode`] writes it, unpadded; a receiver strips padding either
+/// way. Fragments inherit the frame's sender, recipient, route, timestamp, TTL
+/// and RSR bit, and are unsigned. A frame that is itself a fragment is
+/// refused, as upstream's receivers drop nested fragments.
 pub fn fragment(
     frame: &Frame,
     chunk_size: usize,
     fragment_id: [u8; 8],
 ) -> Result<Vec<Frame>, FragmentError> {
-    if !(MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size) {
+    if chunk_size > MAX_CHUNK_SIZE {
         return Err(FragmentError::InvalidChunkSize { chunk_size });
     }
     if matches!(frame.message_type, MessageType::Fragment) {
         return Err(FragmentError::NestedFragment);
     }
+    let chunk_size = chunk_size.max(MIN_CHUNK_SIZE);
     let wire = frame.encode(false)?;
     let needed = wire.len().div_ceil(chunk_size);
     let total = u16::try_from(needed)
@@ -119,37 +133,81 @@ pub fn fragment(
             needed,
             limit: MAX_FRAGMENTS,
         })?;
-
-    let original_type = u8::from(frame.message_type);
-    let version = if frame.route.is_empty() { 1 } else { 2 };
     Ok(wire
         .chunks(chunk_size)
         .zip(0u16..)
-        .map(|(chunk, index)| {
-            let mut payload = Vec::with_capacity(HEADER_LEN + chunk.len());
-            payload.extend_from_slice(&fragment_id);
-            payload.extend_from_slice(&index.to_be_bytes());
-            payload.extend_from_slice(&total.to_be_bytes());
-            payload.push(original_type);
-            payload.extend_from_slice(chunk);
-            Frame {
-                version,
-                message_type: MessageType::Fragment,
-                ttl: frame.ttl,
-                timestamp_ms: frame.timestamp_ms,
-                flags: frame.flags & FLAG_RSR,
-                sender_id: frame.sender_id,
-                recipient_id: frame.recipient_id,
-                route: frame.route.clone(),
-                payload,
-                signature: None,
-            }
-        })
+        .map(|(chunk, index)| fragment_frame(frame, fragment_id, index, total, chunk))
         .collect())
+}
+
+/// [`fragment`] for a BLE link that carries `link_mtu` bytes per write, as
+/// upstream's `BLEOutboundFragmentPlanner` plans it.
+///
+/// `max_chunk` is the caller's chunk size. Without it, a routed frame gets
+/// the planner's `link_mtu` minus its fixed overhead (including its 16 bytes
+/// of padding allowance), and any other frame [`DEFAULT_CHUNK_SIZE`] or what
+/// the link leaves after the fragment's headers, whichever is smaller. The
+/// result is then raised to [`MIN_CHUNK_SIZE`].
+///
+/// Fragments are never shrunk silently: if the largest, encoded unpadded,
+/// would not fit `link_mtu` (a `max_chunk` that is too big, a long route, a
+/// tiny link), the plan fails with [`FragmentError::LinkBudget`].
+pub fn fragment_ble(
+    frame: &Frame,
+    link_mtu: usize,
+    max_chunk: Option<usize>,
+    fragment_id: [u8; 8],
+) -> Result<Vec<Frame>, FragmentError> {
+    let routed = !frame.route.is_empty();
+    let route_len = if routed { 1 + frame.route.len() * 8 } else { 0 };
+    let header_len = if routed { 16 } else { 14 };
+    let overhead =
+        header_len + 8 + usize::from(frame.recipient_id.is_some()) * 8 + route_len + HEADER_LEN;
+    let chunk_size = max_chunk.unwrap_or_else(|| {
+        if routed {
+            // Swift reserves room for a recipient and 16 bytes of padding.
+            link_mtu.saturating_sub(16 + 8 + 8 + route_len + HEADER_LEN + 16)
+        } else {
+            DEFAULT_CHUNK_SIZE.min(link_mtu.saturating_sub(overhead))
+        }
+    });
+    let fragments = fragment(frame, chunk_size, fragment_id)?;
+    // The first chunk is the largest. Its payload includes the fragment header.
+    let needed = overhead + fragments[0].payload.len() - HEADER_LEN;
+    if needed > link_mtu {
+        return Err(FragmentError::LinkBudget {
+            needed,
+            mtu: link_mtu,
+        });
+    }
+    Ok(fragments)
+}
+
+/// One fragment frame of `frame`'s encoding.
+fn fragment_frame(frame: &Frame, id: [u8; 8], index: u16, total: u16, chunk: &[u8]) -> Frame {
+    let mut payload = Vec::with_capacity(HEADER_LEN + chunk.len());
+    payload.extend_from_slice(&id);
+    payload.extend_from_slice(&index.to_be_bytes());
+    payload.extend_from_slice(&total.to_be_bytes());
+    payload.push(u8::from(frame.message_type));
+    payload.extend_from_slice(chunk);
+    Frame {
+        version: if frame.route.is_empty() { 1 } else { 2 },
+        message_type: MessageType::Fragment,
+        ttl: frame.ttl,
+        timestamp_ms: frame.timestamp_ms,
+        flags: frame.flags & FLAG_RSR,
+        sender_id: frame.sender_id,
+        recipient_id: frame.recipient_id,
+        route: frame.route.clone(),
+        payload,
+        signature: None,
+    }
 }
 
 /// Bounds on what a [`Reassembler`] buffers.
 ///
+/// A set is also held to [`max_frame_len`] for the type its fragments claim.
 /// Worst-case memory is about `max_total_bytes` of data plus
 /// `max_sets * max_set_fragments` small map entries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,11 +216,9 @@ pub struct Limits {
     pub max_sets: usize,
     /// Fragments one set may declare.
     pub max_set_fragments: usize,
-    /// Data bytes one set may hold.
-    pub max_set_bytes: usize,
     /// Data bytes all sets may hold together.
     pub max_total_bytes: usize,
-    /// How long an incomplete set is kept after its first fragment.
+    /// How long an incomplete set is kept after its last new chunk.
     pub lifetime: Duration,
 }
 
@@ -170,9 +226,8 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             max_sets: 32,
-            max_set_fragments: 1024,
-            max_set_bytes: 256 * 1024,
-            max_total_bytes: 4 * 1024 * 1024,
+            max_set_fragments: MAX_FRAGMENTS,
+            max_total_bytes: 16 * 1024 * 1024,
             lifetime: DEFAULT_LIFETIME,
         }
     }
@@ -190,7 +245,8 @@ struct Set {
     total: u16,
     original_type: u8,
     broadcast: bool,
-    started: Instant,
+    /// When the set last received a chunk it did not hold before.
+    last_progress: Instant,
     bytes: usize,
     /// Sparse: only chunks that arrived, never sized by the declared total.
     chunks: BTreeMap<u16, Vec<u8>>,
@@ -202,7 +258,7 @@ impl Set {
             total: header.total,
             original_type: header.original_type,
             broadcast,
-            started: now,
+            last_progress: now,
             bytes: header.data.len(),
             chunks: BTreeMap::from([(header.index, header.data.to_vec())]),
         }
@@ -317,7 +373,7 @@ impl Reassembler {
         let before = self.pending.len();
         let mut freed = 0;
         self.pending.retain(|_, set| {
-            let live = now.saturating_duration_since(set.started) < lifetime;
+            let live = now.saturating_duration_since(set.last_progress) <= lifetime;
             if !live {
                 freed += set.bytes;
             }
@@ -335,7 +391,12 @@ impl Reassembler {
     /// `None` when more are needed or the fragment repeats one already held or
     /// a set already delivered. The frame is returned as sent, with its
     /// original TTL; the fragments themselves are what relays forward, so a
-    /// caller should not relay the result (upstream zeroes its TTL).
+    /// BLE receiver should use [`accept_ble`](Self::accept_ble), which zeroes
+    /// the TTL as upstream does.
+    ///
+    /// A set may hold at most [`max_frame_len`] bytes of its claimed type.
+    /// Only a chunk not held before counts as progress and renews the set's
+    /// lifetime; repeats never do.
     ///
     /// The first copy of a chunk wins; a repeat with other bytes is an error
     /// and changes nothing, so injected data cannot corrupt a set.
@@ -355,6 +416,7 @@ impl Reassembler {
         }
         let broadcast = frame.recipient_id.is_none_or(|id| id == [0xFF; 8]);
         let data_len = header.data.len();
+        let set_limit = max_frame_len(MessageType::from(header.original_type));
         let at_set_capacity = self.pending.len() >= self.limits.max_sets;
 
         let inner = match self.pending.entry(key) {
@@ -372,10 +434,11 @@ impl Reassembler {
                         })
                     };
                 }
-                check_set_bytes(&self.limits, set.bytes, data_len)?;
+                check_set_bytes(set_limit, set.bytes, data_len)?;
                 check_total_bytes(&self.limits, self.buffered_bytes, data_len)?;
                 set.chunks.insert(header.index, header.data.to_vec());
                 set.bytes += data_len;
+                set.last_progress = now;
                 self.buffered_bytes += data_len;
                 if !set.is_complete() {
                     return Ok(None);
@@ -385,7 +448,7 @@ impl Reassembler {
                 Frame::decode(&set.assemble())?
             }
             Entry::Vacant(slot) => {
-                check_set_bytes(&self.limits, 0, data_len)?;
+                check_set_bytes(set_limit, 0, data_len)?;
                 if header.total > 1 {
                     if at_set_capacity {
                         return Err(FragmentError::TooManySets {
@@ -416,6 +479,21 @@ impl Reassembler {
         Ok(Some(inner))
     }
 
+    /// [`accept`](Self::accept) for a frame received over BLE: the completed
+    /// frame has its TTL set to zero before it is returned, as upstream does
+    /// before it re-enters its receive pipeline. The fragments were what the
+    /// mesh relayed, so the whole frame must not be relayed again.
+    pub fn accept_ble(
+        &mut self,
+        frame: &Frame,
+        now: Instant,
+    ) -> Result<Option<Frame>, FragmentError> {
+        Ok(self.accept(frame, now)?.map(|mut completed| {
+            completed.ttl = 0;
+            completed
+        }))
+    }
+
     fn remember(&mut self, key: Key, now: Instant) {
         if self.limits.max_sets == 0 {
             return;
@@ -434,13 +512,10 @@ impl Reassembler {
     }
 }
 
-fn check_set_bytes(limits: &Limits, held: usize, adding: usize) -> Result<(), FragmentError> {
+fn check_set_bytes(limit: usize, held: usize, adding: usize) -> Result<(), FragmentError> {
     let bytes = held + adding;
-    if bytes > limits.max_set_bytes {
-        return Err(FragmentError::SetTooLarge {
-            bytes,
-            limit: limits.max_set_bytes,
-        });
+    if bytes > limit {
+        return Err(FragmentError::SetTooLarge { bytes, limit });
     }
     Ok(())
 }

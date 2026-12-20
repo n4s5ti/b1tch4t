@@ -1,9 +1,22 @@
 //! Announce payload: `type, length, value` fields with one-byte lengths.
 //!
-//! Follows upstream's `AnnouncementPacket`, but decoding is strict about
-//! structure and keys: both public keys must be present exactly once and be 32
-//! bytes, and no field may run past the end of the payload. Unknown field types
-//! are skipped. Decoding does not verify the packet signature.
+//! Follows upstream's `AnnouncementPacket` (`Packets.swift`). Fields are read
+//! like upstream: fewer than two trailing bytes (a dangling header) end the
+//! payload cleanly, a field whose declared length runs past the end is
+//! rejected, and unknown field types are skipped. For the other fields the
+//! last occurrence wins, with these upstream behaviours kept:
+//!
+//! - an empty or non-multiple-of-8 neighbour list is skipped;
+//! - a geohash longer than 12 bytes is skipped, while one that is not valid
+//!   UTF-8 clears any earlier geohash;
+//! - a nickname that is not valid UTF-8 clears any earlier nickname, so the
+//!   payload is rejected unless a later valid one follows;
+//! - capabilities of any length are accepted.
+//!
+//! The one deliberate difference from upstream is the signing and Noise public
+//! keys: each must be present exactly once and be 32 bytes, because upstream
+//! accepts duplicates and any length and these keys establish identity.
+//! Decoding does not verify the packet signature.
 
 use thiserror::Error;
 
@@ -22,8 +35,6 @@ pub const MAX_BRIDGE_GEOHASH_LEN: usize = 12;
 /// Why an announce payload was rejected.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum AnnouncementError {
-    #[error("truncated field header at offset {offset}")]
-    TruncatedHeader { offset: usize },
     #[error("field 0x{tag:02x} declares {declared} bytes but only {remaining} remain")]
     FieldOverrun {
         tag: u8,
@@ -66,10 +77,7 @@ impl Announcement {
         let mut bridge_geohash = None;
 
         let mut offset = 0;
-        while offset < bytes.len() {
-            let Some(&[tag, declared]) = bytes[offset..].first_chunk::<2>() else {
-                return Err(AnnouncementError::TruncatedHeader { offset });
-            };
+        while let Some(&[tag, declared]) = bytes[offset..].first_chunk::<2>() {
             let start = offset + 2;
             let declared = usize::from(declared);
             let remaining = bytes.len() - start;
@@ -84,24 +92,26 @@ impl Announcement {
             offset = start + declared;
 
             match tag {
-                TAG_NICKNAME => set_once(&mut nickname, tag, utf8(tag, value)?)?,
+                TAG_NICKNAME => nickname = Some(utf8(tag, value)),
                 TAG_NOISE_PUBLIC_KEY => set_once(&mut noise_public_key, tag, key(tag, value)?)?,
                 TAG_SIGNING_PUBLIC_KEY => {
                     set_once(&mut signing_public_key, tag, key(tag, value)?)?;
                 }
-                TAG_DIRECT_NEIGHBORS if !value.is_empty() => {
-                    set_once(&mut direct_neighbors, tag, neighbors(value)?)?;
+                TAG_DIRECT_NEIGHBORS => {
+                    if let Some(list) = neighbors(value) {
+                        direct_neighbors = Some(list);
+                    }
                 }
-                TAG_CAPABILITIES => set_once(&mut capabilities, tag, decode_capabilities(value))?,
+                TAG_CAPABILITIES => capabilities = Some(decode_capabilities(value)),
                 TAG_BRIDGE_GEOHASH if value.len() <= MAX_BRIDGE_GEOHASH_LEN => {
-                    set_once(&mut bridge_geohash, tag, utf8(tag, value)?)?;
+                    bridge_geohash = utf8(tag, value).ok();
                 }
                 _ => {}
             }
         }
 
         Ok(Self {
-            nickname: nickname.ok_or(AnnouncementError::MissingField { tag: TAG_NICKNAME })?,
+            nickname: nickname.ok_or(AnnouncementError::MissingField { tag: TAG_NICKNAME })??,
             noise_public_key: noise_public_key.ok_or(AnnouncementError::MissingField {
                 tag: TAG_NOISE_PUBLIC_KEY,
             })?,
@@ -180,15 +190,10 @@ fn key(tag: u8, value: &[u8]) -> Result<[u8; 32], AnnouncementError> {
         })
 }
 
-fn neighbors(value: &[u8]) -> Result<Vec<[u8; 8]>, AnnouncementError> {
+/// Whole 8-byte peer ids, or `None` for an empty or ragged field.
+fn neighbors(value: &[u8]) -> Option<Vec<[u8; 8]>> {
     let (chunks, rest) = value.as_chunks::<8>();
-    if !rest.is_empty() {
-        return Err(AnnouncementError::InvalidLength {
-            tag: TAG_DIRECT_NEIGHBORS,
-            len: value.len(),
-        });
-    }
-    Ok(chunks.to_vec())
+    (!chunks.is_empty() && rest.is_empty()).then(|| chunks.to_vec())
 }
 
 fn push_field(out: &mut Vec<u8>, tag: u8, value: &[u8]) -> Result<(), AnnouncementError> {

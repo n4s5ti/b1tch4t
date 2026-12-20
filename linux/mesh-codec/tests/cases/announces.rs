@@ -1,5 +1,5 @@
-//! Announce payload and capability tests against the golden vectors and
-//! strict malformed-TLV cases.
+//! Announce payload and capability tests against the golden vectors, upstream's
+//! lenient non-key fields and strict key/length handling.
 
 use mesh_codec::Announcement;
 use mesh_codec::announcement::{
@@ -185,23 +185,40 @@ fn wrong_size_keys_are_rejected() {
 }
 
 #[test]
-fn duplicate_known_fields_are_rejected() {
-    let extras = [
-        (TAG_NICKNAME, nickname()),
+fn duplicate_keys_are_rejected() {
+    for (tag, field) in [
         (TAG_NOISE_PUBLIC_KEY, noise()),
         (TAG_SIGNING_PUBLIC_KEY, signing()),
-        (TAG_DIRECT_NEIGHBORS, tlv(TAG_DIRECT_NEIGHBORS, &[7; 8])),
-        (TAG_CAPABILITIES, tlv(TAG_CAPABILITIES, &[1])),
-        (TAG_BRIDGE_GEOHASH, tlv(TAG_BRIDGE_GEOHASH, b"u4pru")),
-    ];
-    for (tag, field) in extras {
-        let wire = [minimal(), field.clone(), field].concat();
+    ] {
+        let wire = [minimal(), field].concat();
         assert_eq!(
             Announcement::decode(&wire),
             Err(AnnouncementError::DuplicateField { tag }),
             "tag 0x{tag:02x}"
         );
     }
+}
+
+#[test]
+fn last_valid_non_key_fields_win() {
+    let wire = [
+        tlv(TAG_NICKNAME, b"alice"),
+        noise(),
+        tlv(TAG_NICKNAME, b"bob"),
+        signing(),
+        tlv(TAG_DIRECT_NEIGHBORS, &[7; 8]),
+        tlv(TAG_DIRECT_NEIGHBORS, &[9; 16]),
+        tlv(TAG_CAPABILITIES, &[1]),
+        tlv(TAG_CAPABILITIES, &[2]),
+        tlv(TAG_BRIDGE_GEOHASH, b"u4pru"),
+        tlv(TAG_BRIDGE_GEOHASH, b"9q8yy"),
+    ]
+    .concat();
+    let decoded = Announcement::decode(&wire).expect("duplicates of non-key fields are tolerated");
+    assert_eq!(decoded.nickname, "bob");
+    assert_eq!(decoded.direct_neighbors, Some(vec![[9; 8], [9; 8]]));
+    assert_eq!(decoded.capabilities, Some(2));
+    assert_eq!(decoded.bridge_geohash.as_deref(), Some("9q8yy"));
 }
 
 #[test]
@@ -249,13 +266,37 @@ fn field_running_past_end_is_rejected() {
 }
 
 #[test]
-fn dangling_header_byte_is_rejected() {
+fn dangling_header_byte_ends_the_payload() {
+    let expected = Announcement::decode(&minimal()).expect("decodes");
+    for tag in [TAG_CAPABILITIES, 0x7f, 0x00] {
+        let mut wire = minimal();
+        wire.push(tag);
+        assert_eq!(Announcement::decode(&wire), Ok(expected.clone()));
+    }
+
+    // The dangling byte does not hide a missing field.
+    assert_eq!(
+        Announcement::decode(&[TAG_NICKNAME]),
+        Err(AnnouncementError::MissingField { tag: TAG_NICKNAME })
+    );
+
+    // A complete two-byte header with a zero length is a real, empty field, and
+    // a header whose length is one more than what is left is an overrun.
     let mut wire = minimal();
-    let offset = wire.len();
-    wire.push(TAG_CAPABILITIES);
+    wire.extend_from_slice(&[TAG_CAPABILITIES, 0]);
+    assert_eq!(
+        Announcement::decode(&wire).expect("decodes").capabilities,
+        Some(0)
+    );
+    let mut wire = minimal();
+    wire.extend_from_slice(&[TAG_CAPABILITIES, 1]);
     assert_eq!(
         Announcement::decode(&wire),
-        Err(AnnouncementError::TruncatedHeader { offset })
+        Err(AnnouncementError::FieldOverrun {
+            tag: TAG_CAPABILITIES,
+            declared: 1,
+            remaining: 0
+        })
     );
 }
 
@@ -279,16 +320,20 @@ fn unknown_fields_are_skipped() {
 }
 
 #[test]
-fn neighbors_must_be_whole_peer_ids() {
-    for len in [1usize, 7, 9, 15] {
-        let wire = [minimal(), tlv(TAG_DIRECT_NEIGHBORS, &vec![3; len])].concat();
-        assert_eq!(
-            Announcement::decode(&wire),
-            Err(AnnouncementError::InvalidLength {
-                tag: TAG_DIRECT_NEIGHBORS,
-                len
-            })
-        );
+fn partial_or_empty_neighbors_are_skipped() {
+    for len in [0usize, 1, 7, 9, 15] {
+        let bad = tlv(TAG_DIRECT_NEIGHBORS, &vec![3; len]);
+
+        let alone = Announcement::decode(&[minimal(), bad.clone()].concat()).expect("decodes");
+        assert_eq!(alone.direct_neighbors, None, "len {len}");
+
+        let keeps_earlier = [minimal(), tlv(TAG_DIRECT_NEIGHBORS, &[5; 8]), bad.clone()].concat();
+        let decoded = Announcement::decode(&keeps_earlier).expect("decodes");
+        assert_eq!(decoded.direct_neighbors, Some(vec![[5; 8]]), "len {len}");
+
+        let replaced_later = [minimal(), bad, tlv(TAG_DIRECT_NEIGHBORS, &[5; 8])].concat();
+        let decoded = Announcement::decode(&replaced_later).expect("decodes");
+        assert_eq!(decoded.direct_neighbors, Some(vec![[5; 8]]), "len {len}");
     }
 }
 
@@ -308,19 +353,35 @@ fn empty_neighbors_field_decodes_as_absent() {
 }
 
 #[test]
-fn invalid_utf8_text_is_rejected() {
-    let bad_nick = [tlv(TAG_NICKNAME, &[0xff, 0xfe]), noise(), signing()].concat();
-    assert_eq!(
-        Announcement::decode(&bad_nick),
-        Err(AnnouncementError::InvalidUtf8 { tag: TAG_NICKNAME })
-    );
-    let bad_geo = [minimal(), tlv(TAG_BRIDGE_GEOHASH, &[0xc0, 0x80])].concat();
-    assert_eq!(
-        Announcement::decode(&bad_geo),
-        Err(AnnouncementError::InvalidUtf8 {
-            tag: TAG_BRIDGE_GEOHASH
-        })
-    );
+fn invalid_utf8_nickname_clears_earlier_nickname() {
+    let bad = tlv(TAG_NICKNAME, &[0xff, 0xfe]);
+    let invalid = Err(AnnouncementError::InvalidUtf8 { tag: TAG_NICKNAME });
+
+    let alone = [bad.clone(), noise(), signing()].concat();
+    assert_eq!(Announcement::decode(&alone), invalid);
+
+    let after_valid = [nickname(), bad.clone(), noise(), signing()].concat();
+    assert_eq!(Announcement::decode(&after_valid), invalid);
+
+    let before_valid = [bad, nickname(), noise(), signing()].concat();
+    let decoded = Announcement::decode(&before_valid).expect("later valid nickname wins");
+    assert_eq!(decoded.nickname, "alice");
+}
+
+#[test]
+fn invalid_utf8_geohash_clears_earlier_geohash() {
+    let good = tlv(TAG_BRIDGE_GEOHASH, b"u4pru");
+    let bad = tlv(TAG_BRIDGE_GEOHASH, &[0xc0, 0x80]);
+
+    let alone = Announcement::decode(&[minimal(), bad.clone()].concat()).expect("decodes");
+    assert_eq!(alone.bridge_geohash, None);
+
+    let after_valid =
+        Announcement::decode(&[minimal(), good.clone(), bad.clone()].concat()).expect("decodes");
+    assert_eq!(after_valid.bridge_geohash, None);
+
+    let before_valid = Announcement::decode(&[minimal(), bad, good].concat()).expect("decodes");
+    assert_eq!(before_valid.bridge_geohash.as_deref(), Some("u4pru"));
 }
 
 #[test]
@@ -334,6 +395,22 @@ fn geohash_is_capped_at_twelve_bytes_on_decode() {
     let wire = [minimal(), tlv(TAG_BRIDGE_GEOHASH, over.as_bytes())].concat();
     let decoded = Announcement::decode(&wire).expect("oversized geohash is ignored");
     assert_eq!(decoded.bridge_geohash, None);
+
+    // An oversized field, even invalid UTF-8, is skipped without touching an
+    // earlier valid geohash.
+    let wire = [
+        minimal(),
+        tlv(TAG_BRIDGE_GEOHASH, b"u4pru"),
+        tlv(TAG_BRIDGE_GEOHASH, &[0xff; MAX_BRIDGE_GEOHASH_LEN + 1]),
+    ]
+    .concat();
+    let decoded = Announcement::decode(&wire).expect("decodes");
+    assert_eq!(decoded.bridge_geohash.as_deref(), Some("u4pru"));
+
+    // An empty geohash is a valid empty string, as upstream decodes it.
+    let wire = [minimal(), tlv(TAG_BRIDGE_GEOHASH, &[])].concat();
+    let decoded = Announcement::decode(&wire).expect("decodes");
+    assert_eq!(decoded.bridge_geohash.as_deref(), Some(""));
 }
 
 #[test]
