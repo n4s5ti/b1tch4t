@@ -1,0 +1,30 @@
+name: Linux mesh
+
+on:
+  push:
+    paths:
+      - "linux/**"
+      - ".github/workflows/linux-mesh.yml"
+  pull_request:
+    paths:
+      - "linux/**"
+      - ".github/workflows/linux-mesh.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: cargo +stable fmt --all --check
+      - run: cargo +stable clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo +stable test --locked --workspace
