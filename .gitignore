@@ -85,6 +85,7 @@ build.log
 
 # Local configs & secrets
 Local.xcconfig
+/bitchat/PrivateMesh.json
 *.p8
 *.profraw
 push-gateway/.env

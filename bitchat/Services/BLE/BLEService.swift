@@ -14,15 +14,13 @@ final class BLEService: NSObject, @unchecked Sendable {
     
     // MARK: - Constants
     
-    #if DEBUG
-    static let serviceUUID = CBUUID(string: "F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5A") // testnet
-    #else
-    static let serviceUUID = CBUUID(string: "F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5C") // mainnet
-    #endif
-    static let characteristicUUID = CBUUID(string: "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D")
+    // Private mesh identifiers come from the bundled, gitignored PrivateMesh.json.
+    // Missing or invalid configuration is fatal: there is no stock fallback.
+    static let serviceUUID = CBUUID(string: PrivateMeshConfig.shared.serviceUUID)
+    static let characteristicUUID = CBUUID(string: PrivateMeshConfig.shared.characteristicUUID)
     #if os(iOS)
-    static let centralRestorationID = "chat.bitchat.ble.central"
-    static let peripheralRestorationID = "chat.bitchat.ble.peripheral"
+    static let centralRestorationID = "chat.bitchat.ble.central.\(PrivateMeshConfig.shared.meshID)"
+    static let peripheralRestorationID = "chat.bitchat.ble.peripheral.\(PrivateMeshConfig.shared.meshID)"
     #endif
     
     // Default per-fragment chunk size when link limits are unknown
@@ -910,4 +908,49 @@ final class BLEService: NSObject, @unchecked Sendable {
     var externalPeerAuthenticatedHandlers: [(PeerID, String) -> Void] = []
     var externalHandshakeRequiredHandler: ((PeerID) -> Void)?
 
+}
+
+/// Private mesh identifiers loaded once from `PrivateMesh.json` in the main bundle.
+/// Requires exactly `service_uuid`, `characteristic_uuid` and `mesh_id`, each a
+/// canonical UUIDv4, all distinct and none equal to a stock BitChat identifier.
+/// Any failure traps (fail closed); values are never logged.
+private struct PrivateMeshConfig {
+    static let shared = PrivateMeshConfig.load()
+
+    let serviceUUID: String
+    let characteristicUUID: String
+    let meshID: String
+
+    private static let keys: Set<String> = ["service_uuid", "characteristic_uuid", "mesh_id"]
+    private static let stockIdentifiers: Set<String> = [
+        "f47b5e2d-4a9e-4c5a-9b3f-8e1d2c3a4b5a",
+        "f47b5e2d-4a9e-4c5a-9b3f-8e1d2c3a4b5c",
+        "a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d",
+    ]
+    private static let uuidv4Pattern =
+        "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+
+    private static func load() -> PrivateMeshConfig {
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        guard let url = bundle.url(forResource: "PrivateMesh", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let raw = try? JSONDecoder().decode([String: String].self, from: data),
+              Set(raw.keys) == keys,
+              let service = raw["service_uuid"]?.lowercased(),
+              let characteristic = raw["characteristic_uuid"]?.lowercased(),
+              let mesh = raw["mesh_id"]?.lowercased() else {
+            fatalError("PrivateMesh.json is missing or malformed")
+        }
+        let values = [service, characteristic, mesh]
+        guard values.allSatisfy({ $0.utf8.count == 36 && $0.range(of: uuidv4Pattern, options: .regularExpression) != nil }),
+              Set(values).count == values.count,
+              Set(values).isDisjoint(with: stockIdentifiers) else {
+            fatalError("PrivateMesh.json contains invalid, duplicate or stock identifiers")
+        }
+        return PrivateMeshConfig(serviceUUID: service, characteristicUUID: characteristic, meshID: mesh)
+    }
 }

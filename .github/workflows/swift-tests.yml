@@ -40,6 +40,10 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Generate isolated test identifiers
+        run: |
+          printf '{"service_uuid":"%s","characteristic_uuid":"%s","mesh_id":"%s"}\n' \
+            "$(uuidgen)" "$(uuidgen)" "$(uuidgen)" > bitchat/PrivateMesh.json
 
       # Use the Xcode-bundled Swift toolchain: it always matches the SDK on
       # the runner image. A standalone swift.org toolchain (setup-swift) broke
@@ -331,6 +335,10 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - name: Generate isolated simulator identifiers
+        run: |
+          printf '{"service_uuid":"%s","characteristic_uuid":"%s","mesh_id":"%s"}\n' \
+            "$(uuidgen)" "$(uuidgen)" "$(uuidgen)" > bitchat/PrivateMesh.json
 
       - name: Select available iPhone simulator
         id: destination

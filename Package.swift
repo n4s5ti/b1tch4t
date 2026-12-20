@@ -49,6 +49,7 @@ let package = Package(
                 "Resources/Globe"
             ],
             resources: [
+                .copy("PrivateMesh.json"),
                 .process("Localizable.xcstrings")
             ],
             swiftSettings: [

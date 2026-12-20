@@ -80,33 +80,69 @@ impl Traffic {
     }
 }
 
-#[derive(Clone, Copy, Deserialize)]
+/// Wire shape of the profile file. `mesh_id` is validated for form and
+/// uniqueness but the radio never needs it, so it does not reach `Profile`.
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct ProfileFile {
+    service_uuid: String,
+    characteristic_uuid: String,
+    mesh_id: String,
+}
+
+#[derive(Clone, Copy)]
 struct Profile {
     service_uuid: Uuid,
     characteristic_uuid: Uuid,
 }
 
+/// Public BitChat identifiers (debug service, release service, characteristic).
+/// A private profile must not reuse any of them in any field.
+const STOCK: [Uuid; 3] = [
+    Uuid::from_u128(0xF47B5E2D_4A9E_4C5A_9B3F_8E1D2C3A4B5A),
+    Uuid::from_u128(0xF47B5E2D_4A9E_4C5A_9B3F_8E1D2C3A4B5C),
+    Uuid::from_u128(0xA1B2C3D4_E5F6_4A5B_8C9D_0E1F2A3B4C5D),
+];
+
 impl Profile {
-    fn load(path: Option<&Path>) -> Result<Self, String> {
-        let file;
-        let input = match path {
-            Some(path) => {
-                file = std::fs::read_to_string(path)
-                    .map_err(|error| format!("cannot read Bluetooth profile: {error}"))?;
-                &file[..]
-            }
-            None => include_str!("../../profiles/stock.json"),
+    // Messages are fixed strings: never echo file contents or parser detail,
+    // which could contain the identifiers.
+    fn load(path: &Path) -> Result<Self, String> {
+        let input = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read Bluetooth profile: {error}"))?;
+        Self::parse(&input)
+    }
+
+    fn parse(input: &str) -> Result<Self, String> {
+        let file: ProfileFile = serde_json::from_str(input).map_err(|_| {
+            "invalid Bluetooth profile: expected a JSON object with exactly the string fields \
+             service_uuid, characteristic_uuid and mesh_id"
+        })?;
+        let ids = [&file.service_uuid, &file.characteristic_uuid, &file.mesh_id].map(|text| {
+            // Version 4 with the RFC 4122 variant, so never nil.
+            Uuid::parse_str(text).ok().filter(|id| {
+                text.len() == 36 && id.as_bytes()[6] >> 4 == 4 && id.as_bytes()[8] >> 6 == 0b10
+            })
+        });
+        let [Some(service_uuid), Some(characteristic_uuid), Some(mesh_id)] = ids else {
+            return Err(
+                "invalid Bluetooth profile: identifiers must be canonical random UUIDv4 strings"
+                    .into(),
+            );
         };
-        let profile: Self = serde_json::from_str(input)
-            .map_err(|error| format!("invalid Bluetooth profile: {error}"))?;
-        if profile.service_uuid.is_nil()
-            || profile.characteristic_uuid.is_nil()
-            || profile.characteristic_uuid == profile.service_uuid
-        {
-            return Err("profile needs distinct nonzero service and characteristic UUIDs".into());
+        let ids = [service_uuid, characteristic_uuid, mesh_id];
+        if ids.iter().any(|id| STOCK.contains(id)) {
+            return Err(
+                "invalid Bluetooth profile: stock BitChat identifiers are not allowed".into(),
+            );
         }
-        Ok(profile)
+        if ids[0] == ids[1] || ids[0] == ids[2] || ids[1] == ids[2] {
+            return Err("invalid Bluetooth profile: identifiers must be distinct".into());
+        }
+        Ok(Self {
+            service_uuid,
+            characteristic_uuid,
+        })
     }
 }
 
@@ -188,7 +224,7 @@ fn report(verified: Verified) -> serde_json::Value {
     })
 }
 
-pub async fn sniff(name: Option<&str>, path: Option<&Path>) -> Result<(), String> {
+pub async fn sniff(name: Option<&str>, path: &Path) -> Result<(), String> {
     let profile = Profile::load(path)?;
     let adapter = adapter(name).await?;
     if !adapter
@@ -211,9 +247,8 @@ pub async fn sniff(name: Option<&str>, path: Option<&Path>) -> Result<(), String
     let mut receiver = Receiver::default();
     let mut sweep = tokio::time::interval(Duration::from_secs(1));
     eprintln!(
-        "{}: advertising {} and listening for signed announcements. Ctrl-C to stop.",
-        adapter.name(),
-        profile.service_uuid
+        "{}: advertising the private profile and listening for signed announcements. Ctrl-C to stop.",
+        adapter.name()
     );
     let outcome = loop {
         tokio::select! {
@@ -284,5 +319,143 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&output).unwrap();
         assert_eq!(value["nickname"], "alice\n\x1b[31m");
         assert_eq!(value["fingerprint"], "01".repeat(32));
+    }
+
+    const SERVICE: &str = "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+    const CHARACTERISTIC: &str = "9d8c7b6a-5e4f-4a3b-9c2d-1e0f9a8b7c6d";
+    const MESH: &str = "3b2a1f0e-9d8c-4b7a-a6f5-e4d3c2b1a098";
+
+    fn file(service: &str, characteristic: &str, mesh: &str) -> String {
+        json!({"service_uuid": service, "characteristic_uuid": characteristic, "mesh_id": mesh})
+            .to_string()
+    }
+
+    #[test]
+    fn accepts_distinct_random_identifiers_and_keeps_only_the_radio_pair() {
+        let profile = Profile::parse(&file(SERVICE, CHARACTERISTIC, MESH))
+            .ok()
+            .unwrap();
+        assert_eq!(profile.service_uuid, Uuid::parse_str(SERVICE).unwrap());
+        assert_eq!(
+            profile.characteristic_uuid,
+            Uuid::parse_str(CHARACTERISTIC).unwrap()
+        );
+        let upper = file(&SERVICE.to_uppercase(), CHARACTERISTIC, MESH);
+        assert!(Profile::parse(&upper).is_ok());
+    }
+
+    #[test]
+    fn rejects_missing_extra_malformed_and_mistyped_fields() {
+        let bad = [
+            String::new(),
+            "{".into(),
+            "[]".into(),
+            json!({"service_uuid": SERVICE, "characteristic_uuid": CHARACTERISTIC}).to_string(),
+            json!({"service_uuid": SERVICE, "mesh_id": MESH}).to_string(),
+            json!({"characteristic_uuid": CHARACTERISTIC, "mesh_id": MESH}).to_string(),
+            json!({
+                "service_uuid": SERVICE, "characteristic_uuid": CHARACTERISTIC,
+                "mesh_id": MESH, "name": "x"
+            })
+            .to_string(),
+            json!({"service_uuid": 5, "characteristic_uuid": CHARACTERISTIC, "mesh_id": MESH})
+                .to_string(),
+            json!({"service_uuid": null, "characteristic_uuid": CHARACTERISTIC, "mesh_id": MESH})
+                .to_string(),
+        ];
+        for input in bad {
+            let error = Profile::parse(&input).err().unwrap();
+            assert!(
+                error.starts_with("invalid Bluetooth profile: expected"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_identifiers_that_are_not_canonical_random_uuids() {
+        let nil = Uuid::nil().to_string();
+        let v1 = "6f1c2d3e-4a5b-1c6d-8e7f-0a1b2c3d4e5f";
+        let ncs_variant = "6f1c2d3e-4a5b-4c6d-4e7f-0a1b2c3d4e5f";
+        let simple = SERVICE.replace('-', "");
+        let braced = format!("{{{SERVICE}}}");
+        let urn = format!("urn:uuid:{SERVICE}");
+        let padded = format!(" {SERVICE}");
+        let invalid = [
+            "",
+            "not-a-uuid",
+            &nil,
+            v1,
+            ncs_variant,
+            &simple,
+            &braced,
+            &urn,
+            &padded,
+        ];
+        for text in invalid {
+            for slot in 0..3 {
+                let mut ids = [SERVICE, CHARACTERISTIC, MESH];
+                ids[slot] = text;
+                let error = Profile::parse(&file(ids[0], ids[1], ids[2])).err().unwrap();
+                assert!(error.contains("canonical random UUIDv4"), "{text}: {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_stock_identifiers_in_any_field_and_case() {
+        let stock = [
+            "f47b5e2d-4a9e-4c5a-9b3f-8e1d2c3a4b5a",
+            "F47B5E2D-4A9E-4C5A-9B3F-8E1D2C3A4B5C",
+            "a1b2c3d4-e5f6-4a5b-8c9d-0e1f2a3b4c5d",
+            "A1B2C3D4-E5F6-4A5B-8C9D-0E1F2A3B4C5D",
+        ];
+        for text in stock {
+            for slot in 0..3 {
+                let mut ids = [SERVICE, CHARACTERISTIC, MESH];
+                ids[slot] = text;
+                let error = Profile::parse(&file(ids[0], ids[1], ids[2])).err().unwrap();
+                assert!(
+                    error.contains("stock BitChat identifiers"),
+                    "{text}: {error}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_duplicates_between_any_two_fields() {
+        for (s, c, m) in [
+            (SERVICE, SERVICE, MESH),
+            (SERVICE, CHARACTERISTIC, SERVICE),
+            (SERVICE, CHARACTERISTIC, CHARACTERISTIC),
+            (SERVICE, SERVICE, SERVICE),
+        ] {
+            let error = Profile::parse(&file(s, c, m)).err().unwrap();
+            assert!(error.contains("must be distinct"), "{error}");
+        }
+        let upper = file(SERVICE, &SERVICE.to_uppercase(), MESH);
+        assert!(Profile::parse(&upper).is_err());
+    }
+
+    #[test]
+    fn errors_never_echo_identifiers() {
+        let inputs = [
+            file(SERVICE, SERVICE, MESH),
+            file(
+                SERVICE,
+                CHARACTERISTIC,
+                "f47b5e2d-4a9e-4c5a-9b3f-8e1d2c3a4b5c",
+            ),
+            file(SERVICE, CHARACTERISTIC, "secret-value"),
+            json!({"service_uuid": SERVICE, "characteristic_uuid": 7, "mesh_id": MESH, "x": 1})
+                .to_string(),
+        ];
+        for input in inputs {
+            let error = Profile::parse(&input).err().unwrap().to_lowercase();
+            for secret in [SERVICE, CHARACTERISTIC, MESH, "secret-value", "f47b5e2d"] {
+                assert!(!error.contains(secret), "{error}");
+            }
+        }
     }
 }

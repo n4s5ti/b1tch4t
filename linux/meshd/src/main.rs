@@ -37,9 +37,9 @@ enum Command {
         /// Use a specific adapter, for example hci0
         #[arg(long)]
         adapter: Option<String>,
-        /// JSON service and characteristic UUIDs (default: stock BitChat)
+        /// JSON file with service_uuid, characteristic_uuid and mesh_id (random UUIDv4s)
         #[arg(long)]
-        profile: Option<std::path::PathBuf>,
+        profile: std::path::PathBuf,
     },
 }
 
@@ -65,9 +65,7 @@ async fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Decode(args) => decode(args).map(|output| println!("{output}")),
         Command::Doctor { adapter } => radio::doctor(adapter.as_deref()).await,
-        Command::Sniff { adapter, profile } => {
-            radio::sniff(adapter.as_deref(), profile.as_deref()).await
-        }
+        Command::Sniff { adapter, profile } => radio::sniff(adapter.as_deref(), &profile).await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

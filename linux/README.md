@@ -43,17 +43,21 @@ Unavailable properties appear as `null`.
 
 ## Receive a signed announcement
 
-On an isolated test bench, open stock BitChat on your iPhone and run:
+Use the private build, not the App Store app. Before building in Xcode, place
+the same local profile at `bitchat/PrivateMesh.json` in the app source tree.
+This ignored file is an app resource. Keep it outside version control.
+It contains three distinct random UUIDv4 strings: `service_uuid`,
+`characteristic_uuid` and `mesh_id`. Generate them once per mesh, not per device.
 
 ```sh
-./target/debug/meshd sniff --profile profiles/stock.json
+./target/debug/meshd sniff --profile ../bitchat/PrivateMesh.json
 ```
 
-This advertises the **public stock BitChat service** and starts LE discovery
-for it. It can connect to nearby peers advertising that service. It does not
-pair, send chat messages, relay traffic or change the adapter's power state.
-Use Ctrl-C to stop. Omitting `--profile` uses the bundled stock UUIDs.
-An explicit profile must supply `service_uuid` and `characteristic_uuid`.
+The listener requires a profile and rejects stock BitChat identifiers. It
+advertises the configured service and connects to peers advertising it.
+Use Ctrl-C to stop. Custom UUIDs separate discovery, not access: nearby
+scanners can see the service UUID. A signed device roster is still required
+for members-only communication.
 
 Each verified announcement prints one JSON line with the nickname, Noise key
 fingerprint and `signature valid`. This verifies a self-signature and sender
