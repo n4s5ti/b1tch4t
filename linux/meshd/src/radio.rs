@@ -3,16 +3,82 @@
 mod central;
 mod peripheral;
 
-use crate::receive::{Receiver, Verified};
+use crate::receive::{ReceiveError, Receiver, Verified};
 use bluer::{Adapter, Session, Uuid};
 use dbus::blocking::{Connection, stdintf::org_freedesktop_dbus::Properties};
 use serde::Deserialize;
 use serde_json::json;
 use std::path::Path;
+use std::sync::{Arc, atomic::AtomicU64};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-pub(super) type Inbox = mpsc::Sender<Vec<u8>>;
+#[derive(Default, serde::Serialize)]
+struct Stats {
+    matched: AtomicU64,
+    connected: AtomicU64,
+    subscribed: AtomicU64,
+    notifications: AtomicU64,
+    writes: AtomicU64,
+    dropped: AtomicU64,
+}
+
+#[derive(Clone)]
+struct Inbox {
+    tx: mpsc::Sender<Vec<u8>>,
+    stats: Arc<Stats>,
+}
+
+impl From<mpsc::Sender<Vec<u8>>> for Inbox {
+    fn from(tx: mpsc::Sender<Vec<u8>>) -> Self {
+        Self {
+            tx,
+            stats: Arc::default(),
+        }
+    }
+}
+
+impl std::ops::Deref for Inbox {
+    type Target = mpsc::Sender<Vec<u8>>;
+    fn deref(&self) -> &Self::Target {
+        &self.tx
+    }
+}
+
+#[derive(Default, serde::Serialize)]
+struct Traffic {
+    frames: u64,
+    verified: u64,
+    rejected: std::collections::BTreeMap<&'static str, u64>,
+}
+
+impl Traffic {
+    fn record(&mut self, result: Result<Option<Verified>, ReceiveError>) -> Option<Verified> {
+        self.frames += 1;
+        match result {
+            Ok(Some(peer)) => {
+                self.verified += 1;
+                Some(peer)
+            }
+            Ok(None) => None,
+            Err(error) => {
+                let kind = match error {
+                    ReceiveError::Frame(_) => "frame",
+                    ReceiveError::Fragment(_) => "fragment",
+                    ReceiveError::Payload(_) => "payload",
+                    ReceiveError::Announcement(_) => "announcement",
+                    ReceiveError::Unsigned => "unsigned",
+                    ReceiveError::SenderMismatch => "sender_mismatch",
+                    ReceiveError::InvalidSigningKey => "invalid_signing_key",
+                    ReceiveError::BadSignature => "bad_signature",
+                    ReceiveError::Preimage(_) => "preimage",
+                };
+                *self.rejected.entry(kind).or_default() += 1;
+                None
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -133,6 +199,9 @@ pub async fn sniff(name: Option<&str>, path: Option<&Path>) -> Result<(), String
         return Err(format!("{} is powered off", adapter.name()));
     }
     let (tx, mut rx) = mpsc::channel(64);
+    let tx = Inbox::from(tx);
+    let stats = tx.stats.clone();
+    let mut traffic = Traffic::default();
     let (_service, _advertisement) = peripheral::publish(&adapter, profile, tx.clone())
         .await
         .map_err(|e| format!("cannot publish BitChat GATT service and advertisement: {e}"))?;
@@ -146,31 +215,51 @@ pub async fn sniff(name: Option<&str>, path: Option<&Path>) -> Result<(), String
         adapter.name(),
         profile.service_uuid
     );
-    loop {
+    let outcome = loop {
         tokio::select! {
             result = &mut stop => {
                 rx.close();
                 let _ = tokio::time::timeout(Duration::from_secs(6), &mut listen).await;
-                return result.map_err(|e| format!("signal error: {e}"));
+                break result.map_err(|e| format!("signal error: {e}"));
             }
-            result = &mut listen => return match result {
+            result = &mut listen => break match result {
                 Err(e) => Err(format!("BlueZ discovery failed: {e}")),
                 Ok(()) => Err("BlueZ discovery stopped".into()),
             },
             _ = sweep.tick() => receiver.purge_expired(Instant::now()),
             Some(bytes) = rx.recv() => {
                 // Ignore unrelated and invalid traffic without logging raw radio data.
-                if let Ok(Some(verified)) = receiver.receive(&bytes, Instant::now()) {
+                if let Some(verified) = traffic.record(receiver.receive(&bytes, Instant::now())) {
                     println!("{}", report(verified));
                 }
             }
         }
-    }
+    };
+    eprintln!("{}", json!({"bluetooth": &*stats, "traffic": traffic}));
+    outcome
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_unfinished_frames_from_rejections_and_verified_announces() {
+        let mut traffic = Traffic::default();
+        traffic.record(Ok(None));
+        traffic.record(Err(ReceiveError::BadSignature));
+        traffic.record(Err(ReceiveError::Unsigned));
+        traffic.record(Ok(Some(Verified {
+            nickname: "private".into(),
+            fingerprint: [0; 32],
+        })));
+        assert_eq!(
+            json!(traffic),
+            json!({
+                "frames": 4, "verified": 1, "rejected": {"bad_signature": 1, "unsigned": 1}
+            })
+        );
+    }
 
     #[test]
     fn separate_roles_do_not_establish_concurrency() {

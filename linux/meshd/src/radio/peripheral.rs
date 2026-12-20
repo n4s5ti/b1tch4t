@@ -82,22 +82,29 @@ fn application(profile: Profile, tx: Inbox) -> Application {
 /// Queues one complete written value, or tells the peer why it was refused.
 /// Never blocks: a full queue refuses the write instead of stalling BlueZ.
 fn accept(tx: &Inbox, offset: u16, value: Vec<u8>) -> ReqResult<()> {
-    if offset != 0 {
-        return Err(ReqError::InvalidOffset);
+    use std::sync::atomic::Ordering::Relaxed;
+    tx.stats.writes.fetch_add(1, Relaxed);
+    let result = if offset != 0 {
+        Err(ReqError::InvalidOffset)
+    } else if value.is_empty() || value.len() > MAX_VALUE_LEN {
+        Err(ReqError::InvalidValueLength)
+    } else {
+        tx.try_send(value).map_err(|e| match e {
+            tokio::sync::mpsc::error::TrySendError::Full(_) => ReqError::InProgress,
+            tokio::sync::mpsc::error::TrySendError::Closed(_) => ReqError::Failed,
+        })
+    };
+    if result.is_err() {
+        tx.stats.dropped.fetch_add(1, Relaxed);
     }
-    if value.is_empty() || value.len() > MAX_VALUE_LEN {
-        return Err(ReqError::InvalidValueLength);
-    }
-    tx.try_send(value).map_err(|e| match e {
-        tokio::sync::mpsc::error::TrySendError::Full(_) => ReqError::InProgress,
-        tokio::sync::mpsc::error::TrySendError::Closed(_) => ReqError::Failed,
-    })
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bluer::Uuid;
+    use std::sync::atomic::Ordering::Relaxed;
     use tokio::sync::mpsc::{self, error::TryRecvError};
 
     const SERVICE: Uuid = Uuid::from_u128(0x1111);
@@ -125,7 +132,7 @@ mod tests {
     #[test]
     fn serves_one_writable_notifiable_characteristic_without_reads() {
         let (tx, _rx) = mpsc::channel(1);
-        let app = application(profile(), tx);
+        let app = application(profile(), Inbox::from(tx));
         let [service] = app.services.as_slice() else {
             panic!("expected exactly one service");
         };
@@ -149,9 +156,12 @@ mod tests {
     #[test]
     fn whole_values_reach_the_inbox_unchanged_and_in_order() {
         let (tx, mut rx) = mpsc::channel(4);
+        let tx = Inbox::from(tx);
         accept(&tx, 0, vec![1, 2, 3]).unwrap();
         accept(&tx, 0, vec![9]).unwrap();
         accept(&tx, 0, vec![7; MAX_VALUE_LEN]).unwrap();
+        assert_eq!(tx.stats.writes.load(Relaxed), 3);
+        assert_eq!(tx.stats.dropped.load(Relaxed), 0);
         assert_eq!(rx.try_recv().unwrap(), vec![1, 2, 3]);
         assert_eq!(rx.try_recv().unwrap(), vec![9]);
         assert_eq!(rx.try_recv().unwrap(), vec![7; MAX_VALUE_LEN]);
@@ -161,6 +171,7 @@ mod tests {
     #[test]
     fn nonzero_offset_and_bad_lengths_queue_nothing() {
         let (tx, mut rx) = mpsc::channel(4);
+        let tx = Inbox::from(tx);
         assert_eq!(accept(&tx, 1, vec![1]), Err(ReqError::InvalidOffset));
         assert_eq!(accept(&tx, 0, vec![]), Err(ReqError::InvalidValueLength));
         assert_eq!(
@@ -168,23 +179,31 @@ mod tests {
             Err(ReqError::InvalidValueLength)
         );
         assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(tx.stats.writes.load(Relaxed), 3);
+        assert_eq!(tx.stats.dropped.load(Relaxed), 3);
     }
 
     #[test]
     fn full_queue_refuses_then_recovers_without_losing_queued_values() {
         let (tx, mut rx) = mpsc::channel(1);
+        let tx = Inbox::from(tx);
         accept(&tx, 0, vec![1]).unwrap();
         assert_eq!(accept(&tx, 0, vec![2]), Err(ReqError::InProgress));
         assert_eq!(rx.try_recv().unwrap(), vec![1]);
         accept(&tx, 0, vec![3]).unwrap();
         assert_eq!(rx.try_recv().unwrap(), vec![3]);
         assert_eq!(rx.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(tx.stats.writes.load(Relaxed), 3);
+        assert_eq!(tx.stats.dropped.load(Relaxed), 1);
     }
 
     #[test]
     fn closed_inbox_fails_the_write() {
         let (tx, rx) = mpsc::channel(1);
+        let tx = Inbox::from(tx);
         drop(rx);
         assert_eq!(accept(&tx, 0, vec![1]), Err(ReqError::Failed));
+        assert_eq!(tx.stats.writes.load(Relaxed), 1);
+        assert_eq!(tx.stats.dropped.load(Relaxed), 1);
     }
 }

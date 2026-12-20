@@ -47,6 +47,7 @@ pub(super) async fn listen(adapter: &Adapter, profile: Profile, tx: Inbox) -> bl
             event = candidates.next(), if schedule.has_room() => {
                 let Some(candidate) = event else { break };
                 if let Some(device) = candidate {
+                    tx.stats.matched.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let now = Instant::now();
                     schedule.prune(now);
                     if schedule.allowed(device.address(), now) {
@@ -130,10 +131,15 @@ async fn run_link(
         result = timeout(CONNECT_TIMEOUT, device.connect()) => result.ok(),
     };
     match connected {
-        Some(Ok(())) => tokio::select! {
-            _ = stop.changed() => {},
-            _ = session(&device, profile, tx) => {},
-        },
+        Some(Ok(())) => {
+            tx.stats
+                .connected
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tokio::select! {
+                _ = stop.changed() => {},
+                _ = session(&device, profile, tx) => {},
+            }
+        }
         // Do not disconnect a link another client established.
         Some(Err(_)) => return address,
         None => {} // Cancel the pending connection in BlueZ.
@@ -149,6 +155,9 @@ async fn session(device: &Device, profile: Profile, tx: &Inbox) {
     let Ok(Ok(notifications)) = timeout(CALL_TIMEOUT, characteristic.notify()).await else {
         return;
     };
+    tx.stats
+        .subscribed
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let Ok(Ok(changes)) = timeout(CALL_TIMEOUT, device.events()).await else {
         return;
     };
@@ -160,7 +169,7 @@ async fn session(device: &Device, profile: Profile, tx: &Inbox) {
             value = notifications.next() => match value {
                 // A full inbox drops the value rather than stalling the BLE link.
                 Some(value) => {
-                    let _ = tx.try_send(value);
+                    deliver(tx, value);
                 }
                 None => return,
             },
@@ -180,6 +189,17 @@ async fn session(device: &Device, profile: Profile, tx: &Inbox) {
 }
 
 /// Finds the configured characteristic inside the configured service only.
+fn deliver(tx: &Inbox, value: Vec<u8>) {
+    tx.stats
+        .notifications
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if tx.try_send(value).is_err() {
+        tx.stats
+            .dropped
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 async fn find(device: &Device, profile: Profile) -> Option<Characteristic> {
     for service in device.services().await.ok()? {
         if !matches!(service.uuid().await, Ok(uuid) if uuid == profile.service_uuid) {
@@ -201,6 +221,17 @@ mod tests {
     use super::*;
 
     const SERVICE: Uuid = Uuid::from_u128(1);
+
+    #[test]
+    fn full_inbox_counts_notification_and_drop() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (sender, _rx) = tokio::sync::mpsc::channel(1);
+        let tx = Inbox::from(sender);
+        deliver(&tx, vec![1]);
+        deliver(&tx, vec![2]);
+        assert_eq!(tx.stats.notifications.load(Relaxed), 2);
+        assert_eq!(tx.stats.dropped.load(Relaxed), 1);
+    }
 
     fn address(last: u8) -> Address {
         Address::new([0, 0, 0, 0, 0, last])
