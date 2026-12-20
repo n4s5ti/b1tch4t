@@ -14,6 +14,7 @@ default:
     @echo "  just build              Build the macOS app without signing"
     @echo "  just test               Run the SwiftPM test suite"
     @echo "  just test-ios           Run tests on the iPhone 17 simulator"
+    @echo "  just check-ios-linux    Compile-check the SwiftPM bitchat target on Linux"
     @echo "  just clean              Remove repo-local build artifacts only"
     @echo "  just nuke               Also remove nested package build caches"
     @echo "  just check              Validate the development environment"
@@ -39,6 +40,10 @@ run: build
 
 # Backward-compatible alias for the old quick-run recipe.
 dev-run: run
+
+# Compile the SwiftPM iOS target on Linux with xtool’s Xcode SDK.
+check-ios-linux:
+    @bash scripts/linux-ios-typecheck.sh
 
 test:
     @swift test
