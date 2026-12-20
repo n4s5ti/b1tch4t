@@ -54,10 +54,10 @@ fn sniff_requires_a_profile_and_doctor_does_not() {
 }
 
 #[test]
-fn valid_profile_reaches_bluez_and_prints_no_identifiers() {
+fn valid_profile_without_root_stops_before_bluez_and_prints_no_identifiers() {
     let fixtures = Fixtures::new("valid");
     let error = fixtures.sniff(&profile(SERVICE, CHARACTERISTIC, MESH));
-    assert!(error.contains("cannot open BlueZ system bus"));
+    assert!(error.contains("cannot load trusted roster/root.pub"));
     for id in [SERVICE, CHARACTERISTIC, MESH] {
         assert!(!error.contains(id));
     }

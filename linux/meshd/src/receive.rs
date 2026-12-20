@@ -8,6 +8,7 @@ use mesh_codec::announcement::AnnouncementError;
 use mesh_codec::fragment::{FragmentError, HEADER_LEN, Reassembler};
 use mesh_codec::frame::FrameError;
 use mesh_codec::{Announcement, Frame, MessageType, PayloadError, fingerprint};
+use meshd::roster::Roster;
 use thiserror::Error;
 
 /// Position of the original message type in a fragment payload: it is the last
@@ -44,15 +45,26 @@ pub(crate) enum ReceiveError {
     BadSignature,
     #[error("announce cannot be re-encoded for verification: {0}")]
     Preimage(FrameError),
+    #[error("announce sender is not an admitted device")]
+    NotAdmitted,
 }
 
 /// Turns link bytes into verified announces, reassembling fragmented ones.
 #[derive(Default)]
 pub(crate) struct Receiver {
     reassembler: Reassembler,
+    roster: Option<Roster>,
 }
 
 impl Receiver {
+    /// `roster` is the signed device list to admit from; `None` denies everyone.
+    pub(crate) fn new(roster: Option<Roster>) -> Self {
+        Self {
+            reassembler: Reassembler::default(),
+            roster,
+        }
+    }
+
     /// Takes one packet received at `now`.
     ///
     /// Returns the announce when this packet is, or completes, a verified one.
@@ -83,7 +95,7 @@ impl Receiver {
             },
             _ => return Ok(None),
         };
-        verify(&announce).map(Some)
+        verify(&announce, self.roster.as_ref()).map(Some)
     }
 
     /// Discards incomplete fragment sets whose lifetime has passed. Call it
@@ -112,8 +124,8 @@ impl Receiver {
     }
 }
 
-/// Checks an announce frame's payload, sender ID and signature.
-fn verify(frame: &Frame) -> Result<Verified, ReceiveError> {
+/// Checks an announce frame's payload, sender ID, signature and roster admission.
+fn verify(frame: &Frame, roster: Option<&Roster>) -> Result<Verified, ReceiveError> {
     let signature = frame.signature.ok_or(ReceiveError::Unsigned)?;
     let announcement = Announcement::decode(&frame.decoded_payload()?)?;
     let fingerprint = fingerprint(&announcement.noise_public_key);
@@ -129,6 +141,14 @@ fn verify(frame: &Frame) -> Result<Verified, ReceiveError> {
         .any(|preimage| key.verify_strict(preimage, &signature).is_ok())
     {
         return Err(ReceiveError::BadSignature);
+    }
+    if !roster.is_some_and(|r| {
+        r.admits(
+            &announcement.noise_public_key,
+            &announcement.signing_public_key,
+        )
+    }) {
+        return Err(ReceiveError::NotAdmitted);
     }
     Ok(Verified {
         nickname: announcement.nickname,
@@ -238,8 +258,85 @@ mod tests {
         Instant::now()
     }
 
+    fn device(peer: &Peer, revoked: bool) -> meshd::roster::Device {
+        meshd::roster::Device {
+            name: "peer".to_owned(),
+            role: "phone".to_owned(),
+            noise_public_key: hex::encode(peer.noise),
+            signing_public_key: hex::encode(peer.signing.verifying_key().to_bytes()),
+            fingerprint: hex::encode(fingerprint(&peer.noise)),
+            revoked,
+            added_at: "2026-01-01T00:00:00Z".to_owned(),
+        }
+    }
+
+    fn roster_of(entries: Vec<meshd::roster::Device>) -> Roster {
+        Roster {
+            version: 1,
+            mesh_id: uuid::Uuid::nil(),
+            serial: 1,
+            issued_at: "2026-01-01T00:00:00Z".to_owned(),
+            expires_at: "2027-01-01T00:00:00Z".to_owned(),
+            entries,
+        }
+    }
+
+    /// A receiver whose roster enrolls the published peer.
+    fn enrolled() -> Receiver {
+        Receiver::new(Some(roster_of(vec![device(&Peer::published(), false)])))
+    }
+
     fn receive_one(bytes: &[u8]) -> Result<Option<Verified>, ReceiveError> {
-        Receiver::default().receive(bytes, start())
+        enrolled().receive(bytes, start())
+    }
+
+    #[test]
+    fn no_roster_denies_a_valid_announce() {
+        let bytes = wire(&Peer::published().signed("alice"));
+        assert!(matches!(
+            Receiver::new(None).receive(&bytes, start()),
+            Err(ReceiveError::NotAdmitted)
+        ));
+        assert!(matches!(
+            Receiver::default().receive(&bytes, start()),
+            Err(ReceiveError::NotAdmitted)
+        ));
+    }
+
+    #[test]
+    fn revoked_device_is_denied() {
+        let peer = Peer::published();
+        let mut receiver = Receiver::new(Some(roster_of(vec![device(&peer, true)])));
+        assert!(matches!(
+            receiver.receive(&wire(&peer.signed("alice")), start()),
+            Err(ReceiveError::NotAdmitted)
+        ));
+    }
+
+    #[test]
+    fn key_mismatch_is_denied() {
+        let peer = Peer::published();
+        let mut entry = device(&peer, false);
+        entry.signing_public_key = hex::encode(
+            SigningKey::from_bytes(&[0x43; 32])
+                .verifying_key()
+                .to_bytes(),
+        );
+        let mut receiver = Receiver::new(Some(roster_of(vec![entry])));
+        assert!(matches!(
+            receiver.receive(&wire(&peer.signed("alice")), start()),
+            Err(ReceiveError::NotAdmitted)
+        ));
+    }
+
+    #[test]
+    fn unlisted_device_is_denied() {
+        let peer = Peer::published();
+        let mut receiver = Receiver::new(Some(roster_of(Vec::new())));
+        assert!(matches!(
+            receiver.receive(&wire(&peer.signed("alice")), start()),
+            Err(ReceiveError::NotAdmitted)
+        ));
     }
 
     fn expect_verified(result: Result<Option<Verified>, ReceiveError>) -> Verified {
@@ -510,7 +607,7 @@ mod tests {
     #[test]
     fn other_packet_types_are_ignored() {
         let peer = Peer::published();
-        let mut receiver = Receiver::default();
+        let mut receiver = enrolled();
         for message_type in [
             MessageType::Message,
             MessageType::Leave,
@@ -543,7 +640,7 @@ mod tests {
             .collect();
 
         for order in [in_order, reversed, odd_then_even] {
-            let mut receiver = Receiver::default();
+            let mut receiver = enrolled();
             let mut link = Link::default();
             for packet in order {
                 link.send(packet);
@@ -568,7 +665,7 @@ mod tests {
         let frame = compressed(peer.frame(&"n".repeat(200)), &peer.signing);
         let mut packets = fragments(&frame, MIN_CHUNK_SIZE);
         packets.reverse();
-        let verified = pump(&mut Receiver::default(), packets, start());
+        let verified = pump(&mut enrolled(), packets, start());
         assert_eq!(verified.len(), 1);
         assert_eq!(verified[0].nickname.len(), 200);
     }
@@ -578,7 +675,7 @@ mod tests {
         let peer = Peer::published();
         let (frame, _) = long_announce(&peer);
         let packets = fragments(&frame, MIN_CHUNK_SIZE);
-        let mut receiver = Receiver::default();
+        let mut receiver = enrolled();
         let t0 = start();
         assert_eq!(pump(&mut receiver, packets.clone(), t0).len(), 1);
         assert!(pump(&mut receiver, packets, t0).is_empty());
@@ -590,7 +687,7 @@ mod tests {
         let (frame, nickname) = long_announce(&peer);
         let mut packets = fragments(&frame, MIN_CHUNK_SIZE);
         packets.insert(2, wire(&peer.signed("direct")));
-        let verified = pump(&mut Receiver::default(), packets, start());
+        let verified = pump(&mut enrolled(), packets, start());
         let names: Vec<_> = verified.iter().map(|v| v.nickname.as_str()).collect();
         assert_eq!(names, ["direct", nickname.as_str()]);
     }
@@ -606,7 +703,7 @@ mod tests {
         for packet in packets {
             link.send(packet);
         }
-        let results = link.deliver(&mut Receiver::default(), start());
+        let results = link.deliver(&mut enrolled(), start());
         assert!(matches!(
             results.last(),
             Some(Err(ReceiveError::BadSignature))
@@ -627,7 +724,7 @@ mod tests {
         let packets = fragments(&message, MIN_CHUNK_SIZE);
         assert!(packets.len() > 2);
 
-        let mut receiver = Receiver::default();
+        let mut receiver = enrolled();
         for packet in &packets {
             assert!(matches!(receiver.receive(packet, start()), Ok(None)));
         }
@@ -656,7 +753,7 @@ mod tests {
         let t0 = start();
         let late = t0 + DEFAULT_LIFETIME + Duration::from_secs(1);
 
-        let mut receiver = Receiver::default();
+        let mut receiver = enrolled();
         assert!(pump(&mut receiver, head.to_vec(), t0).is_empty());
         assert_eq!(receiver.reassembler.pending_sets(), 1);
         receiver.purge_expired(t0 + Duration::from_secs(1));
@@ -667,7 +764,7 @@ mod tests {
         // The set is gone, so the last fragment cannot complete it.
         assert!(matches!(receiver.receive(last, late), Ok(None)));
 
-        let mut receiver = Receiver::default();
+        let mut receiver = enrolled();
         assert!(pump(&mut receiver, head.to_vec(), t0).is_empty());
         let unrelated = wire(&peer.signed("direct"));
         assert_eq!(
@@ -685,7 +782,7 @@ mod tests {
         let t0 = start();
         let later = t0 + DEFAULT_LIFETIME + Duration::from_secs(5);
 
-        let mut receiver = Receiver::default();
+        let mut receiver = enrolled();
         assert!(pump(&mut receiver, packets[..packets.len() - 1].to_vec(), t0).is_empty());
 
         let mut resent = packets;

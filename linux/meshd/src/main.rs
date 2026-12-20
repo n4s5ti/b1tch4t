@@ -32,6 +32,13 @@ enum Command {
         #[arg(long)]
         adapter: Option<String>,
     },
+    /// Verify and atomically install a newer signed roster
+    InstallRoster {
+        #[arg(long)]
+        profile: std::path::PathBuf,
+        #[arg(long)]
+        input: std::path::PathBuf,
+    },
     /// Advertise and listen for signed announcements on a BitChat test bench
     Sniff {
         /// Use a specific adapter, for example hci0
@@ -65,6 +72,7 @@ async fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Decode(args) => decode(args).map(|output| println!("{output}")),
         Command::Doctor { adapter } => radio::doctor(adapter.as_deref()).await,
+        Command::InstallRoster { profile, input } => radio::install(&profile, &input),
         Command::Sniff { adapter, profile } => radio::sniff(adapter.as_deref(), &profile).await,
     };
     match result {

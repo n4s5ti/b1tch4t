@@ -72,6 +72,7 @@ impl Traffic {
                     ReceiveError::InvalidSigningKey => "invalid_signing_key",
                     ReceiveError::BadSignature => "bad_signature",
                     ReceiveError::Preimage(_) => "preimage",
+                    ReceiveError::NotAdmitted => "not_admitted",
                 };
                 *self.rejected.entry(kind).or_default() += 1;
                 None
@@ -80,8 +81,6 @@ impl Traffic {
     }
 }
 
-/// Wire shape of the profile file. `mesh_id` is validated for form and
-/// uniqueness but the radio never needs it, so it does not reach `Profile`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProfileFile {
@@ -94,6 +93,7 @@ struct ProfileFile {
 struct Profile {
     service_uuid: Uuid,
     characteristic_uuid: Uuid,
+    mesh_id: Uuid,
 }
 
 /// Public BitChat identifiers (debug service, release service, characteristic).
@@ -142,6 +142,7 @@ impl Profile {
         Ok(Self {
             service_uuid,
             characteristic_uuid,
+            mesh_id,
         })
     }
 }
@@ -224,8 +225,38 @@ fn report(verified: Verified) -> serde_json::Value {
     })
 }
 
+fn authority(path: &Path) -> Result<(std::path::PathBuf, ed25519_dalek::VerifyingKey), String> {
+    let dir = path.with_file_name("roster");
+    let key = meshd::store::read_root(&dir.join("root.pub"))
+        .map_err(|e| format!("cannot load trusted roster/root.pub: {e}"))?;
+    Ok((dir, key))
+}
+
+pub fn install(path: &Path, input: &Path) -> Result<(), String> {
+    let profile = Profile::load(path)?;
+    let (dir, key) = authority(path)?;
+    let file = std::fs::File::open(input).map_err(|e| e.to_string())?;
+    let signed: meshd::roster::SignedRoster =
+        serde_json::from_reader(file).map_err(|_| "invalid signed roster")?;
+    meshd::store::install(&dir, &signed, &key, profile.mesh_id).map_err(|e| e.to_string())?;
+    println!("installed roster serial {}", signed.roster.serial);
+    Ok(())
+}
+
 pub async fn sniff(name: Option<&str>, path: &Path) -> Result<(), String> {
     let profile = Profile::load(path)?;
+    let (dir, root) = authority(path)?;
+    let load = || {
+        meshd::store::load(&dir, &root, profile.mesh_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "no roster installed".to_string())
+    };
+    let roster = load()?;
+    let mut serial = roster.serial;
+    let mut expired = roster.is_expired();
+    if expired {
+        eprintln!("warning: installed roster is expired");
+    }
     let adapter = adapter(name).await?;
     if !adapter
         .is_powered()
@@ -244,7 +275,7 @@ pub async fn sniff(name: Option<&str>, path: &Path) -> Result<(), String> {
     let listen = central::listen(&adapter, profile, tx);
     let stop = tokio::signal::ctrl_c();
     tokio::pin!(listen, stop);
-    let mut receiver = Receiver::default();
+    let mut receiver = Receiver::new(Some(roster));
     let mut sweep = tokio::time::interval(Duration::from_secs(1));
     eprintln!(
         "{}: advertising the private profile and listening for signed announcements. Ctrl-C to stop.",
@@ -261,7 +292,21 @@ pub async fn sniff(name: Option<&str>, path: &Path) -> Result<(), String> {
                 Err(e) => Err(format!("BlueZ discovery failed: {e}")),
                 Ok(()) => Err("BlueZ discovery stopped".into()),
             },
-            _ = sweep.tick() => receiver.purge_expired(Instant::now()),
+            _ = sweep.tick() => {
+                receiver.purge_expired(Instant::now());
+                let current = load()?;
+                if current.serial < serial {
+                    return Err("roster rollback detected".into());
+                }
+                if current.is_expired() && !expired {
+                    eprintln!("warning: installed roster is expired");
+                }
+                expired = current.is_expired();
+                if current.serial > serial {
+                    serial = current.serial;
+                    receiver = Receiver::new(Some(current));
+                }
+            },
             Some(bytes) = rx.recv() => {
                 // Ignore unrelated and invalid traffic without logging raw radio data.
                 if let Some(verified) = traffic.record(receiver.receive(&bytes, Instant::now())) {

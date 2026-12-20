@@ -114,6 +114,7 @@ mod tests {
         Profile {
             service_uuid: SERVICE,
             characteristic_uuid: CHARACTERISTIC,
+            mesh_id: Uuid::from_u128(0x3333),
         }
     }
 
