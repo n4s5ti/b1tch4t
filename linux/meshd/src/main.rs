@@ -1,4 +1,7 @@
-//! `meshd`: offline BitChat tooling. Decoding does not authenticate a sender.
+//! Offline packet decoding and a receive-only BitChat Bluetooth test bench.
+
+mod radio;
+mod receive;
 
 use std::io::{self, Read};
 use std::process::ExitCode;
@@ -13,7 +16,7 @@ static VERSION: LazyLock<String> =
     LazyLock::new(|| format!("{} (vectors {VECTOR_COMMIT})", env!("CARGO_PKG_VERSION")));
 
 #[derive(Debug, Parser)]
-#[command(name = "meshd", version = VERSION.as_str(), about = "Offline BitChat mesh tooling")]
+#[command(name = "meshd", version = VERSION.as_str(), about = "BitChat mesh tooling")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -23,6 +26,21 @@ struct Cli {
 enum Command {
     /// Decode a hex-encoded frame and print it as JSON
     Decode(DecodeArgs),
+    /// Read local BlueZ adapter capabilities without starting the radio
+    Doctor {
+        /// Use a specific adapter, for example hci0
+        #[arg(long)]
+        adapter: Option<String>,
+    },
+    /// Advertise and listen for signed announcements on a BitChat test bench
+    Sniff {
+        /// Use a specific adapter, for example hci0
+        #[arg(long)]
+        adapter: Option<String>,
+        /// JSON service and characteristic UUIDs (default: stock BitChat)
+        #[arg(long)]
+        profile: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -42,15 +60,17 @@ enum PayloadKind {
     Announce,
 }
 
-fn main() -> ExitCode {
-    let Cli {
-        command: Command::Decode(args),
-    } = Cli::parse();
-    match decode(args) {
-        Ok(output) => {
-            println!("{output}");
-            ExitCode::SUCCESS
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> ExitCode {
+    let result = match Cli::parse().command {
+        Command::Decode(args) => decode(args).map(|output| println!("{output}")),
+        Command::Doctor { adapter } => radio::doctor(adapter.as_deref()).await,
+        Command::Sniff { adapter, profile } => {
+            radio::sniff(adapter.as_deref(), profile.as_deref()).await
         }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
             eprintln!("meshd: {message}");
             ExitCode::FAILURE

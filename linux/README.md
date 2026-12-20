@@ -4,7 +4,8 @@
 fragments. `meshd decode` prints one JSON object. It runs offline, needs no
 Bluetooth adapter, and does not authenticate the sender.
 
-From `linux/` with stable Rust installed:
+From `linux/` with stable Rust, `pkg-config` and the D-Bus development headers
+(`libdbus-1-dev` on Debian or Ubuntu) installed:
 
 ```sh
 cargo build --locked --workspace
@@ -31,3 +32,30 @@ For a full frame, pass padded or unpadded hex directly, or use `-` to read stdin
 ```
 
 The version includes the [upstream vector revision](mesh-codec/tests/fixtures/SOURCE.md).
+
+## Check a Linux Bluetooth adapter
+
+With BlueZ running, `./target/debug/meshd doctor` reads the local controller
+without scanning, advertising or changing its power state. Add `--adapter hci0`
+to select a controller. Only BlueZ's `central-peripheral` role confirms concurrent
+support. Separate `central` and `peripheral` entries leave it unconfirmed.
+Unavailable properties appear as `null`.
+
+## Receive a signed announcement
+
+On an isolated test bench, open stock BitChat on your iPhone and run:
+
+```sh
+./target/debug/meshd sniff --profile profiles/stock.json
+```
+
+This advertises the **public stock BitChat service** and starts LE discovery
+for it. It can connect to nearby peers advertising that service. It does not
+pair, send chat messages, relay traffic or change the adapter's power state.
+Use Ctrl-C to stop. Omitting `--profile` uses the bundled stock UUIDs.
+An explicit profile must supply `service_uuid` and `characteristic_uuid`.
+
+Each verified announcement prints one JSON line with the nickname, Noise key
+fingerprint and `signature valid`. This verifies a self-signature and sender
+ID, not device ownership or membership in a private mesh. An announcement can
+be replayed. Compare the fingerprint on the phone before identifying the peer.
