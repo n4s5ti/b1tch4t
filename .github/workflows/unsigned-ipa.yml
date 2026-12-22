@@ -5,7 +5,8 @@ on:
   # git push origin HEAD:refs/heads/build/unsigned-ipa
   # Push to build/unsigned-ipa-debug instead for the in-app log viewer.
   push:
-    branches: [build/unsigned-ipa, build/unsigned-ipa-debug]
+    # Only build/ios-publish publishes an update. Ordinary test builds stay artifacts.
+    branches: [build/unsigned-ipa, build/unsigned-ipa-debug, build/ios-publish]
   workflow_dispatch:
 
 permissions:
@@ -31,6 +32,7 @@ jobs:
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -onlyUsePackageVersionsFromResolvedFile \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO build
 
       - name: Validate and package without mesh identifiers
@@ -41,6 +43,7 @@ jobs:
           mv "DerivedData/Build/Products/$CONFIGURATION-iphoneos/bitchat.app" Payload/
           app=Payload/bitchat.app
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = chat.b1tch4t
+          test "$(plutil -extract CFBundleVersion raw "$app/Info.plist")" = "$GITHUB_RUN_NUMBER"
           test -z "$(find Payload -iname PrivateMesh.json -o -name embedded.mobileprovision)"
           test -s "$app/Assets.car"
           test -s "$app/Localizations.zlib"
@@ -50,7 +53,7 @@ jobs:
           done
           zip -qry b1tch4t-unsigned.ipa Payload
           unzip -tq b1tch4t-unsigned.ipa
-          echo "Before signing, run \`python3 scripts/personalize-ipa.py b1tch4t-unsigned.ipa ~/Downloads/b1tch4t.ipa\` locally. Never publish the personalized IPA." >> "$GITHUB_STEP_SUMMARY"
+          echo "Sign the unmodified IPA. Import PrivateMesh.json on the phone, not into the signing service." >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -59,3 +62,30 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 1
+
+  publish:
+    needs: ipa
+    if: github.repository == 'n4s5ti/b1tch4t' && github.ref == 'refs/heads/build/ios-publish' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    concurrency: b1t-ios-publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Publish profile-free IPA to the iOS update channel
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name "b1tch4t-unsigned-Release-$GITHUB_SHA"
+          asset="b1tch4t-$GITHUB_RUN_NUMBER.ipa"
+          mv b1tch4t-unsigned.ipa "$asset"
+          tag=b1t-ios-latest
+          if gh release view "$tag" >/dev/null; then
+            gh release upload "$tag" "$asset"
+          else
+            gh release create "$tag" "$asset" --target "$GITHUB_SHA" --prerelease \
+              --title "b1tch4t iOS updates" \
+              --notes "Sign the highest numbered IPA. Import your private mesh profile only inside b1tch4t."
+          fi

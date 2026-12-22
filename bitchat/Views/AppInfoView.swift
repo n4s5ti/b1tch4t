@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import Tor
+#endif
 #if DEBUG
 import BitLogger
 #endif
@@ -22,6 +25,8 @@ struct AppInfoView: View {
     @ObservedObject private var bridgeService = BridgeService.shared
     #if os(iOS)
     @ObservedObject private var pushWakeupService = PushWakeupService.shared
+    @ObservedObject private var updateChecker = B1tUpdateChecker.shared
+    @Environment(\.openURL) private var openURL
     #endif
     @ObservedObject private var cashuWallet = CashuWalletStore.shared
     @ObservedObject private var triBandRadio = TriBandRadioCoordinator.shared
@@ -720,6 +725,8 @@ struct AppInfoView: View {
                     }
                 }
             }
+
+            updateSection
             #endif
 
             // 4. Sync, Wallet & Appearance
@@ -1465,3 +1472,240 @@ struct AppInfoView: View {
     }
 
 }
+
+#if os(iOS)
+extension AppInfoView {
+    fileprivate var updateSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(verbatim: "APP UPDATES")
+
+            settingsCard {
+                settingToggle(
+                    title: Text(verbatim: "Check for Updates Automatically"),
+                    subtitle: Text(
+                        verbatim:
+                            "Asks GitHub for the latest b1tch4t build when you open the app, at most every 6 hours. Uses Tor when Tor is on. Off in Stealth Mode."
+                    ),
+                    isOn: Binding(
+                        get: {
+                            updateChecker.automaticChecks == true && privacyMode == .everyday
+                        },
+                        set: { updateChecker.setAutomaticChecks($0) }
+                    )
+                )
+                .disabled(privacyMode == .stealth)
+
+                Divider().opacity(0.35)
+
+                Button {
+                    Task { await updateChecker.check(automatic: false) }
+                } label: {
+                    Text(verbatim: updateChecker.isChecking ? "Checking…" : "Check Now")
+                        .bitchatFont(size: 13, weight: .semibold)
+                        .foregroundColor(palette.accent)
+                }
+                .buttonStyle(.plain)
+                .disabled(updateChecker.isChecking || privacyMode == .stealth)
+
+                if let status = updateChecker.status {
+                    Text(verbatim: status)
+                        .bitchatFont(size: 11)
+                        .foregroundColor(secondaryTextColor)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if privacyMode != .stealth, let build = updateChecker.availableBuild {
+                    Divider().opacity(0.35)
+
+                    Text(
+                        verbatim:
+                            "Build \(build) is available. 1) Download the IPA and keep it in Files. 2) Tap Update, upload that IPA to Signulous and install it over this app. Don't install it as a duplicate, or it won't have your data. Both links open in your browser, outside the app's Tor connection."
+                    )
+                    .bitchatFont(size: 11)
+                    .foregroundColor(textColor)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 16) {
+                        Button {
+                            openURL(B1tUpdateChecker.downloadURL(build: build))
+                        } label: {
+                            Text(verbatim: "Download IPA")
+                        }
+                        Button {
+                            openURL(B1tUpdateChecker.signulousURL)
+                        } label: {
+                            Text(verbatim: "Update")
+                        }
+                    }
+                    .bitchatFont(size: 13, weight: .semibold)
+                    .foregroundColor(palette.accent)
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+/// Finds newer sideload builds in the fork's rolling GitHub release.
+@MainActor
+final class B1tUpdateChecker: ObservableObject {
+    static let shared = B1tUpdateChecker()
+
+    static let signulousURL = URL(string: "https://www.signulous.com/dashboard")!
+    private static let releaseURL = URL(
+        string: "https://api.github.com/repos/n4s5ti/b1tch4t/releases/tags/b1t-ios-latest")!
+    private static let automaticKey = "b1tUpdate.automaticChecks"
+    private static let lastCheckKey = "b1tUpdate.lastCheck"
+    private static let availableKey = "b1tUpdate.availableBuild"
+    private static let notifiedKey = "b1tUpdate.notifiedBuild"
+    private static let checkInterval: TimeInterval = 6 * 60 * 60
+    private static let retryInterval: TimeInterval = 15 * 60
+
+    /// Nil until the user has been asked.
+    @Published private(set) var automaticChecks: Bool?
+    @Published private(set) var availableBuild: Int?
+    @Published private(set) var isChecking = false
+    @Published private(set) var status: String?
+    /// Set once per new build found automatically, to drive the in-app alert.
+    @Published var promptBuild: Int?
+
+    private let defaults = UserDefaults.standard
+    private var lastAttempt: Date?
+
+    private init() {
+        automaticChecks = defaults.object(forKey: Self.automaticKey) as? Bool
+        let stored = defaults.integer(forKey: Self.availableKey)
+        availableBuild = Self.installedBuild.map { stored > $0 } == true ? stored : nil
+    }
+
+    private static var installedBuild: Int? {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap {
+            Int($0)
+        }
+    }
+
+    static func downloadURL(build: Int) -> URL {
+        URL(
+            string:
+                "https://github.com/n4s5ti/b1tch4t/releases/download/b1t-ios-latest/b1tch4t-\(build).ipa"
+        )!
+    }
+
+    /// The highest `b1tch4t-<build>.ipa` in the release; older IPAs may remain beside it.
+    nonisolated static func releaseBuild(assetNames: [String]) -> Int? {
+        assetNames.compactMap { name -> Int? in
+            guard name.hasPrefix("b1tch4t-"), name.hasSuffix(".ipa") else { return nil }
+            let digits = name.dropFirst("b1tch4t-".count).dropLast(".ipa".count)
+            // Canonical only, so the download URL rebuilt from the number matches the asset.
+            guard let build = Int(digits), build > 0, String(build) == digits else {
+                return nil
+            }
+            return build
+        }
+        .max()
+    }
+
+    func setAutomaticChecks(_ enabled: Bool) {
+        automaticChecks = enabled
+        defaults.set(enabled, forKey: Self.automaticKey)
+        if enabled {
+            Task { await check(automatic: true) }
+        }
+    }
+
+    func check(automatic: Bool) async {
+        guard !isChecking, !TestEnvironment.isRunningTests else { return }
+        // Stealth Mode makes no update requests, manual ones included.
+        guard PrivacyModeSettings.mode != .stealth else { return }
+        if automatic {
+            guard automaticChecks == true else { return }
+            let last = defaults.object(forKey: Self.lastCheckKey) as? Date
+            if let last, abs(last.timeIntervalSinceNow) < Self.checkInterval { return }
+            if let lastAttempt, abs(lastAttempt.timeIntervalSinceNow) < Self.retryInterval {
+                return
+            }
+        }
+
+        isChecking = true
+        defer { isChecking = false }
+        status = nil
+
+        let network = NetworkActivationService.shared
+        let useTor = NetworkActivationService.persistedTorPreference()
+        var torHold: UUID?
+        defer {
+            if let torHold { network.endTemporaryTorForPanicRevocation(torHold) }
+        }
+        guard network.isNetworkReachable else {
+            status = "You're offline."
+            return
+        }
+        if useTor {
+            // Mesh-only devices keep Tor stopped; borrow it just for this request.
+            if !network.activationAllowed {
+                torHold = network.beginTemporaryTorForPanicRevocation()
+            }
+            guard network.activationAllowed || torHold != nil,
+                await TorManager.shared.awaitReady(),
+                TorURLSession.shared.isUsingTorProxy
+            else {
+                status = "Tor isn't ready. Try again later."
+                return
+            }
+        }
+
+        lastAttempt = Date()
+        do {
+            var request = URLRequest(
+                url: Self.releaseURL, cachePolicy: .reloadIgnoringLocalCacheData,
+                timeoutInterval: 30)
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await TorURLSession.shared.session(for: .directory).data(
+                for: request)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode
+            if statusCode == 404 {
+                defaults.set(Date(), forKey: Self.lastCheckKey)
+                defaults.removeObject(forKey: Self.availableKey)
+                availableBuild = nil
+                status = "No update has been published yet."
+                return
+            }
+            guard statusCode == 200 else { throw URLError(.badServerResponse) }
+            let release = try JSONDecoder().decode(Release.self, from: data)
+            guard let build = Self.releaseBuild(assetNames: release.assets.map(\.name)),
+                let installed = Self.installedBuild
+            else { throw URLError(.cannotParseResponse) }
+            defaults.set(Date(), forKey: Self.lastCheckKey)
+            found(build: build, installed: installed, automatic: automatic)
+        } catch {
+            status = "Couldn't check for updates. Try again later."
+        }
+    }
+
+    private func found(build: Int, installed: Int, automatic: Bool) {
+        guard build > installed else {
+            availableBuild = nil
+            defaults.removeObject(forKey: Self.availableKey)
+            status = "You're up to date (build \(installed))."
+            return
+        }
+        availableBuild = build
+        defaults.set(build, forKey: Self.availableKey)
+        guard automatic, defaults.integer(forKey: Self.notifiedKey) != build else { return }
+        defaults.set(build, forKey: Self.notifiedKey)
+        promptBuild = build
+        NotificationService.shared.sendLocalNotification(
+            title: "b1tch4t update available",
+            body: "Build \(build) is ready. Open Settings to update.",
+            identifier: "b1t-update"
+        )
+    }
+
+    private struct Release: Decodable {
+        struct Asset: Decodable {
+            let name: String
+        }
+        let assets: [Asset]
+    }
+}
+#endif

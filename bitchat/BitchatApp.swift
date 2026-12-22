@@ -8,6 +8,9 @@
 
 import SwiftUI
 import UserNotifications
+#if os(iOS)
+import UniformTypeIdentifiers
+#endif
 
 @main
 struct BitchatApp: App {
@@ -46,7 +49,9 @@ struct BitchatApp: App {
         return defaultsProvider(groupID)
     }
 
-    @State private var runtime: AppRuntime
+    /// Nil only on iOS until a private mesh profile is available. Creating the
+    /// runtime starts BLE, so nothing creates it before then.
+    @State private var runtime: AppRuntime?
     @AppStorage(AppTheme.storageKey) private var appThemeRawValue = AppTheme.liquidGlass.rawValue
     #if os(iOS)
     @Environment(\.scenePhase) var scenePhase
@@ -61,9 +66,11 @@ struct BitchatApp: App {
         // their existing Tor and RAM-only posture until the user chooses a mode.
         PrivacyModeSettings.migrateLegacyInstallIfNeeded()
         AppLanguageSettings.migrateLegacyOverrideIfNeeded()
-        let initialRuntime = AppRuntime()
         #if os(iOS)
+        let initialRuntime = PrivateMeshConfig.isAvailable ? AppRuntime() : nil
         AppDelegate.registeredRuntime = initialRuntime
+        #else
+        let initialRuntime: AppRuntime? = AppRuntime()
         #endif
         _runtime = State(initialValue: initialRuntime)
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared
@@ -71,33 +78,13 @@ struct BitchatApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environment(\.appTheme, AppTheme(rawValue: appThemeRawValue) ?? .liquidGlass)
-                .installAppEnvironment(runtime.environmentModels)
-                .onAppear {
-                    appDelegate.runtime = runtime
-                    runtime.start()
-                }
-                .onOpenURL { url in
-                    runtime.handleOpenURL(url)
-                }
-                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-                    if let url = activity.webpageURL {
-                        runtime.handleOpenURL(url)
-                    }
-                }
+            if let runtime {
+                rootView(runtime)
+            } else {
                 #if os(iOS)
-                .onChange(of: scenePhase) { _, newPhase in
-                    runtime.handleScenePhaseChange(newPhase)
-                }
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                    runtime.handleDidBecomeActiveNotification()
-                }
-                #elseif os(macOS)
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    runtime.handleMacDidBecomeActiveNotification()
-                }
+                MeshProfileImportView(onProfileAvailable: startRuntimeIfProfileAvailable)
                 #endif
+            }
         }
         #if os(macOS)
         .windowStyle(.hiddenTitleBar)
@@ -106,7 +93,128 @@ struct BitchatApp: App {
         .commands { RootTabCommands() }
         #endif
     }
+
+    private func rootView(_ runtime: AppRuntime) -> some View {
+        ContentView()
+            .environment(\.appTheme, AppTheme(rawValue: appThemeRawValue) ?? .liquidGlass)
+            .installAppEnvironment(runtime.environmentModels)
+            .onAppear {
+                appDelegate.runtime = runtime
+                runtime.start()
+            }
+            .onOpenURL { url in
+                runtime.handleOpenURL(url)
+            }
+            .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                if let url = activity.webpageURL {
+                    runtime.handleOpenURL(url)
+                }
+            }
+            #if os(iOS)
+            .onChange(of: scenePhase) { _, newPhase in
+                runtime.handleScenePhaseChange(newPhase)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                runtime.handleDidBecomeActiveNotification()
+            }
+            #elseif os(macOS)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                runtime.handleMacDidBecomeActiveNotification()
+            }
+            #endif
+    }
+
+    #if os(iOS)
+    private func startRuntimeIfProfileAvailable() {
+        guard runtime == nil, PrivateMeshConfig.isAvailable else { return }
+        let newRuntime = AppRuntime()
+        AppDelegate.registeredRuntime = newRuntime
+        runtime = newRuntime
+    }
+    #endif
 }
+
+#if os(iOS)
+/// Shown instead of the app until a valid private mesh profile is imported.
+private struct MeshProfileImportView: View {
+    let onProfileAvailable: @MainActor () -> Void
+
+    @State private var isImporting = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text(verbatim: "Private mesh profile required")
+                .font(.headline)
+            Text(verbatim: "Import your PrivateMesh.json once. It stays on this device and is kept across app updates.")
+                .multilineTextAlignment(.center)
+            Button {
+                errorMessage = nil
+                isImporting = true
+            } label: {
+                Text(verbatim: "Import Profile")
+            }
+            .buttonStyle(.borderedProminent)
+            if let errorMessage {
+                Text(verbatim: errorMessage)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding()
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.json]) { result in
+            importProfile(result)
+        }
+        // A stored profile is unreadable until the first unlock after a reboot.
+        .onAppear { onProfileAvailable() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            onProfileAvailable()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            onProfileAvailable()
+        }
+    }
+
+    private func importProfile(_ result: Result<URL, Error>) {
+        let data: Data
+        do {
+            data = try Self.read(result.get())
+        } catch {
+            errorMessage = "The file could not be read."
+            return
+        }
+        guard PrivateMeshConfig.parse(data) != nil else {
+            errorMessage = "Not a valid profile. It must contain only service_uuid, characteristic_uuid and mesh_id, as three different, non-stock UUIDv4 values."
+            return
+        }
+        do {
+            try PrivateMeshConfig.importProfile(data)
+        } catch {
+            errorMessage = "The profile could not be saved on this device."
+            return
+        }
+        onProfileAvailable()
+    }
+
+    /// Bounded, coordinated read so a not-yet-downloaded cloud file works.
+    private static func read(_ url: URL) throws -> Data {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        var coordinationError: NSError?
+        var result: Result<Data, Error> = .failure(CocoaError(.fileReadUnknown))
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
+            result = Result {
+                let handle = try FileHandle(forReadingFrom: readURL)
+                defer { try? handle.close() }
+                // One byte past the limit is enough for `parse` to reject it.
+                return try handle.read(upToCount: PrivateMeshConfig.maxProfileBytes + 1) ?? Data()
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        return try result.get()
+    }
+}
+#endif
 
 #if os(macOS)
 private struct RootTabSelectionKey: FocusedValueKey {

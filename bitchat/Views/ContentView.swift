@@ -49,6 +49,50 @@ private struct NotificationRoutingObserversModifier: ViewModifier {
     }
 }
 
+#if os(iOS)
+/// Runs the throttled release check on foreground and presents its prompts.
+private struct UpdateCheckModifier: ViewModifier {
+    let onViewUpdate: () -> Void
+    @ObservedObject private var checker = B1tUpdateChecker.shared
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var askToEnable = false
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: scenePhase) {
+                guard scenePhase == .active, !TestEnvironment.isRunningTests else { return }
+                // Let launch and network activation settle first.
+                guard (try? await Task.sleep(for: .seconds(3))) != nil else { return }
+                if checker.automaticChecks == nil {
+                    askToEnable = !OnboardingState.shouldPresent() && PrivacyModeSettings.mode != .stealth
+                } else {
+                    // Unstructured so a brief inactive phase doesn't cancel the request.
+                    Task { await checker.check(automatic: true) }
+                }
+            }
+            .alert(Text(verbatim: "Check for updates automatically?"), isPresented: $askToEnable) {
+                Button { checker.setAutomaticChecks(true) } label: { Text(verbatim: "Enable") }
+                Button(role: .cancel) { checker.setAutomaticChecks(false) } label: { Text(verbatim: "Not Now") }
+            } message: {
+                Text(verbatim: "b1tch4t can ask GitHub for new builds when you open it, using Tor when Tor is on. You can change this in Settings.")
+            }
+            .alert(
+                Text(verbatim: "Update available"),
+                isPresented: Binding(
+                    get: { checker.promptBuild != nil },
+                    set: { if !$0 { checker.promptBuild = nil } }
+                ),
+                presenting: checker.promptBuild
+            ) { _ in
+                Button { onViewUpdate() } label: { Text(verbatim: "View Update") }
+                Button(role: .cancel) {} label: { Text(verbatim: "Later") }
+            } message: { build in
+                Text(verbatim: "Build \(build) is ready to download.")
+            }
+    }
+}
+#endif
+
 @MainActor
 struct ContentView: View {
     @Environment(AppChromeModel.self) private var appChromeModel
@@ -274,6 +318,9 @@ struct ContentView: View {
                     draftModel.saveCurrentDraft()
                 }
             }
+            #if os(iOS)
+            .modifier(UpdateCheckModifier(onViewUpdate: { selectRootTab(.settings) }))
+            #endif
             .modifier(ContentPresentationModifier(
                 sheets: $sheets,
                 selectedTab: $selectedTab,

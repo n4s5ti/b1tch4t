@@ -14,8 +14,9 @@ final class BLEService: NSObject, @unchecked Sendable {
     
     // MARK: - Constants
     
-    // Private mesh identifiers come from the bundled, gitignored PrivateMesh.json.
-    // Missing or invalid configuration is fatal: there is no stock fallback.
+    // Private mesh identifiers come from PrivateMeshConfig. There is no stock
+    // fallback: on iOS the app does not start the runtime without a valid
+    // profile, and reaching these without one is fatal.
     static let serviceUUID = CBUUID(string: PrivateMeshConfig.shared.serviceUUID)
     static let characteristicUUID = CBUUID(string: PrivateMeshConfig.shared.characteristicUUID)
     #if os(iOS)
@@ -910,16 +911,28 @@ final class BLEService: NSObject, @unchecked Sendable {
 
 }
 
-/// Private mesh identifiers loaded once from `PrivateMesh.json` in the main bundle.
+/// Private mesh identifiers from `PrivateMesh.json`: the copy bundled in the app
+/// if there is one, otherwise (iOS) the one the user imported into app storage.
 /// Requires exactly `service_uuid`, `characteristic_uuid` and `mesh_id`, each a
 /// canonical UUIDv4, all distinct and none equal to a stock BitChat identifier.
-/// Any failure traps (fail closed); values are never logged.
-private struct PrivateMeshConfig {
-    static let shared = PrivateMeshConfig.load()
+/// Fails closed; values are never logged.
+struct PrivateMeshConfig {
+    /// Traps without a valid profile. iOS checks `isAvailable` first.
+    static let shared: PrivateMeshConfig = {
+        guard let config = load() else {
+            fatalError("PrivateMesh.json is missing or invalid")
+        }
+        return config
+    }()
+
+    static var isAvailable: Bool { load() != nil }
 
     let serviceUUID: String
     let characteristicUUID: String
     let meshID: String
+
+    /// A valid profile is three short strings; anything larger is rejected.
+    static let maxProfileBytes = 4096
 
     private static let keys: Set<String> = ["service_uuid", "characteristic_uuid", "mesh_id"]
     private static let stockIdentifiers: Set<String> = [
@@ -930,27 +943,64 @@ private struct PrivateMeshConfig {
     private static let uuidv4Pattern =
         "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 
-    private static func load() -> PrivateMeshConfig {
-        #if SWIFT_PACKAGE
-        let bundle = Bundle.module
-        #else
-        let bundle = Bundle.main
-        #endif
-        guard let url = bundle.url(forResource: "PrivateMesh", withExtension: "json"),
-              let data = try? Data(contentsOf: url),
+    static func parse(_ data: Data) -> PrivateMeshConfig? {
+        guard data.count <= maxProfileBytes,
               let raw = try? JSONDecoder().decode([String: String].self, from: data),
               Set(raw.keys) == keys,
               let service = raw["service_uuid"]?.lowercased(),
               let characteristic = raw["characteristic_uuid"]?.lowercased(),
               let mesh = raw["mesh_id"]?.lowercased() else {
-            fatalError("PrivateMesh.json is missing or malformed")
+            return nil
         }
         let values = [service, characteristic, mesh]
         guard values.allSatisfy({ $0.utf8.count == 36 && $0.range(of: uuidv4Pattern, options: .regularExpression) != nil }),
               Set(values).count == values.count,
               Set(values).isDisjoint(with: stockIdentifiers) else {
-            fatalError("PrivateMesh.json contains invalid, duplicate or stock identifiers")
+            return nil
         }
         return PrivateMeshConfig(serviceUUID: service, characteristicUUID: characteristic, meshID: mesh)
+    }
+
+    #if os(iOS)
+    /// Survives app updates. Panic wipe leaves it alone, like a bundled profile.
+    static var storedProfileURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("PrivateMesh", isDirectory: true)
+            .appendingPathComponent("PrivateMesh.json")
+    }
+
+    /// Validates `data`, then stores it readable after first unlock (background
+    /// BLE restoration needs it while locked) and excluded from backups.
+    static func importProfile(_ data: Data, to destination: URL? = storedProfileURL) throws {
+        guard parse(data) != nil else { throw CocoaError(.fileReadCorruptFile) }
+        guard let destination else { throw CocoaError(.fileNoSuchFile) }
+        var directory = destination.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try directory.setResourceValues(values)
+        try data.write(to: destination, options: AppSupportFileProtection.untilFirstUserAuthentication.writingOptions)
+    }
+    #endif
+
+    private static func load() -> PrivateMeshConfig? {
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        if let url = bundle.url(forResource: "PrivateMesh", withExtension: "json") {
+            // A broken bundled profile is a broken build: never fall through.
+            guard let data = try? Data(contentsOf: url), let config = parse(data) else {
+                fatalError("Bundled PrivateMesh.json is unreadable or invalid")
+            }
+            return config
+        }
+        #if os(iOS)
+        if let url = storedProfileURL, let data = try? Data(contentsOf: url) {
+            return parse(data)
+        }
+        #endif
+        return nil
     }
 }
