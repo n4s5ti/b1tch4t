@@ -331,15 +331,29 @@ final class KeychainManager: KeychainManagerProtocol, @unchecked Sendable {
     /// Extracts the signed `<AppIdentifierPrefix>.` from an existing generic-password
     /// item's `kSecAttrAccessGroup` attribute when an Apple Developer account uses a
     /// legacy App ID prefix that differs from `DEVELOPMENT_TEAM`.
+    ///
+    /// Reads only this app's own service and never prompts. Sideloaded builds can
+    /// share a team-wide keychain group with other apps, and iOS asks for the
+    /// passcode in our name when a query matches one of their protected items.
     static func discoverRuntimeAppIdentifierPrefix(bundleID: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: bundleID,
             kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecReturnAttributes as String: true
+            kSecReturnAttributes as String: true,
+            kSecUseAuthenticationUI as String: kSecUseAuthenticationUISkip
         ]
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let items = result as? [[String: Any]] else {
+        let started = Date()
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let items = result as? [[String: Any]] ?? []
+        // A wait of seconds means iOS showed a prompt.
+        let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
+        SecureLogger.info(
+            "Keychain prefix lookup: status=\(status) items=\(items.count) ms=\(milliseconds)",
+            category: .keychain
+        )
+        guard status == errSecSuccess else {
             return nil
         }
         let bundleSuffix = ".\(bundleID)"
@@ -897,7 +911,9 @@ final class KeychainManager: KeychainManagerProtocol, @unchecked Sendable {
         let searchQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecMatchLimit as String: kSecMatchLimitAll,
-            kSecReturnAttributes as String: true
+            kSecReturnAttributes as String: true,
+            // None of our items need a passcode; other apps' items may.
+            kSecUseAuthenticationUI as String: kSecUseAuthenticationUISkip
         ]
         var result: AnyObject?
         let searchStatus = SecItemCopyMatching(

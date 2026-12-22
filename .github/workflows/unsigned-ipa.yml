@@ -3,8 +3,9 @@ name: Build unsigned b1tch4t IPA
 on:
   # Before this workflow lands on the default branch, trigger it with
   # git push origin HEAD:refs/heads/build/unsigned-ipa
+  # Push to build/unsigned-ipa-debug instead for the in-app log viewer.
   push:
-    branches: [build/unsigned-ipa]
+    branches: [build/unsigned-ipa, build/unsigned-ipa-debug]
   workflow_dispatch:
 
 permissions:
@@ -14,6 +15,8 @@ jobs:
   ipa:
     runs-on: macos-latest
     timeout-minutes: 30
+    env:
+      CONFIGURATION: ${{ endsWith(github.ref_name, '-debug') && 'Debug' || 'Release' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -24,18 +27,18 @@ jobs:
           set -euo pipefail
           test ! -e bitchat/PrivateMesh.json
           xcodebuild -project bitchat.xcodeproj \
-            -scheme 'bitchat (iOS)' -configuration Release \
+            -scheme 'bitchat (iOS)' -configuration "$CONFIGURATION" \
             -sdk iphoneos -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -onlyUsePackageVersionsFromResolvedFile \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO build
 
       - name: Validate and package without mesh identifiers
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           mkdir Payload
-          mv DerivedData/Build/Products/Release-iphoneos/bitchat.app Payload/
+          mv "DerivedData/Build/Products/$CONFIGURATION-iphoneos/bitchat.app" Payload/
           app=Payload/bitchat.app
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = chat.b1tch4t
           test -z "$(find Payload -iname PrivateMesh.json -o -name embedded.mobileprovision)"
@@ -51,7 +54,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: b1tch4t-unsigned-${{ github.sha }}
+          name: b1tch4t-unsigned-${{ env.CONFIGURATION }}-${{ github.sha }}
           path: ${{ runner.temp }}/b1tch4t-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
