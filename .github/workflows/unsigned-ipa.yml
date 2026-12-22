@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-latest
+    runs-on: ${{ endsWith(github.ref_name, '-debug') && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 30
     env:
       CONFIGURATION: ${{ endsWith(github.ref_name, '-debug') && 'Debug' || 'Release' }}
