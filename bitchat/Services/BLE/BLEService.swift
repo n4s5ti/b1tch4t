@@ -308,6 +308,8 @@ final class BLEService: NSObject, @unchecked Sendable {
     // Bounded iOS background task assertion keeping multi-hop background BLE
     // handshakes and local notifications alive until completion.
     let backgroundWakeCoordinator = BLEBackgroundWakeCoordinator()
+    // Optional TCP mesh link over the user's tailnet (see TailnetMeshLink).
+    let tailnetLink = TailnetMeshLink()
     // Debounce duplicate disconnect notifies
     var disconnectNotifyDebouncer = BLEPeerEventDebouncer()
     // Track recently verified direct announce messageIDs → owner peerID so a
@@ -434,6 +436,13 @@ final class BLEService: NSObject, @unchecked Sendable {
         // Set queue key for identification
         messageQueue.setSpecific(key: messageQueueKey, value: ())
         engineScheduler.activate(engineQueue: messageQueue)
+        configureTailnetLink()
+        for name in [
+            Notification.Name("b1t.tailnetChanged"), PrivacyModeSettings.didChangeNotification
+        ] {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(tailnetSettingsDidChange), name: name, object: nil)
+        }
         radio.delegate = self
         radio.peripheralDelegate = self
         
@@ -650,6 +659,7 @@ final class BLEService: NSObject, @unchecked Sendable {
     // No advertising policy to set; we never include Local Name in adverts.
     
     deinit {
+        tailnetLink.close()
         backgroundWakeCoordinator.endWakeWindow()
         maintenanceTimer?.cancel()
         radio.stopDutyCycle()

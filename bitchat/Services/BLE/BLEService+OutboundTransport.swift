@@ -110,6 +110,8 @@ extension BLEService {
         // Courier envelopes, compact messages/notices) to an attached LoRa
         // bridge without blocking BLE transmission.
         forwardPacketToLoRaBridgeIfEligible(packetToSend)
+        mirrorToTailnet(
+            packetToSend, pad: padForBLE, messageID: precomputedMessageID, excludedPeerID: extraExcludedPeerID)
 
         if packetToSend.type == MessageType.fileTransfer.rawValue {
             sendFragmentedPacket(
@@ -578,7 +580,11 @@ extension BLEService {
         _test_onOutboundPacket?(packet)
         #endif
         guard let data = packet.toBinaryData(padding: false) else { return false }
-        return sendOnAllLinks(
+        // Noise-authenticated handoffs stay on a physical link.
+        let sentOverTailnet =
+            !requireNoiseAuthenticatedPeerLink && isTailnetPeer(peerID)
+            && mirrorToTailnet(packet, pad: false)
+        let sentOverBLE = sendOnAllLinks(
             packet: packet,
             data: data,
             pad: false,
@@ -586,6 +592,7 @@ extension BLEService {
             requireDirectPeerLink: requireDirectPeerLink,
             requireNoiseAuthenticatedPeerLink: requireNoiseAuthenticatedPeerLink
         )
+        return sentOverBLE || sentOverTailnet
     }
 
     // MARK: - Directed store-and-forward
@@ -596,6 +603,10 @@ extension BLEService {
         enqueuedAt: Date = Date(),
         ingressPeerID: PeerID? = nil
     ) {
+        // Already copied to the recipient over the tailnet; do not replay it.
+        if packet.type != MessageType.fragment.rawValue, isTailnetPeer(recipientPeerID) {
+            return
+        }
         let msgID = precomputedMessageID ?? BLEOutboundPacketPolicy.messageID(for: packet)
         onEngine {
             if self.pendingDirectedRelays.enqueue(

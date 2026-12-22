@@ -26,6 +26,8 @@ struct AppInfoView: View {
     #if os(iOS)
     @ObservedObject private var pushWakeupService = PushWakeupService.shared
     @ObservedObject private var updateChecker = B1tUpdateChecker.shared
+    @AppStorage("b1t.tailnetIPv4") private var tailnetAddress = ""
+    @State private var tailnetDraft = ""
     @Environment(\.openURL) private var openURL
     #endif
     @ObservedObject private var cashuWallet = CashuWalletStore.shared
@@ -726,6 +728,7 @@ struct AppInfoView: View {
                 }
             }
 
+            tailnetSection
             updateSection
             #endif
 
@@ -1475,6 +1478,42 @@ struct AppInfoView: View {
 
 #if os(iOS)
 extension AppInfoView {
+    fileprivate var tailnetSection: some View {
+        let address = tailnetDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let valid = BLEService.validTailnetIPv4(address)
+        return VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(verbatim: "TAILNET")
+            settingsCard {
+                Text(verbatim: "Use Tailscale alongside Bluetooth while this app is open. Connect the Tailscale VPN first. This link does not use Tor and is off in Stealth Mode.")
+                    .bitchatFont(size: 11)
+                    .foregroundColor(secondaryTextColor)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("Desktop Tailscale IP", text: $tailnetDraft)
+                    .keyboardType(.numbersAndPunctuation)
+                    .autocorrectionDisabled()
+                    .onAppear { tailnetDraft = tailnetAddress }
+                if !address.isEmpty && !valid {
+                    Text(verbatim: "Use a Tailscale IPv4 address (100.64.x.x to 100.127.x.x).")
+                        .bitchatFont(size: 11)
+                }
+                HStack(spacing: 16) {
+                    Button("Enable") { setTailnet(address) }
+                        .disabled(!valid || privacyMode == .stealth || address == tailnetAddress)
+                    Button("Disable") { setTailnet("") }.disabled(tailnetAddress.isEmpty)
+                    Text(verbatim: privacyMode == .stealth ? "Stealth Mode" : tailnetAddress.isEmpty ? "Off" : "Enabled: \(tailnetAddress)")
+                        .bitchatFont(size: 11)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
+    private func setTailnet(_ address: String) {
+        tailnetAddress = address
+        tailnetDraft = address
+        NotificationCenter.default.post(name: Notification.Name("b1t.tailnetChanged"), object: nil)
+    }
+
     fileprivate var updateSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(verbatim: "APP UPDATES")

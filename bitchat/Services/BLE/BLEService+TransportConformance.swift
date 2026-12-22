@@ -129,6 +129,7 @@ extension BLEService {
         // (e.g. the panic flow), otherwise periodic announces, peer reconciliation
         // and cache cleanup would never resume until app restart.
         startMaintenanceTimer()
+        refreshTailnetLink(running: true)
 
         // Start BLE services on bleQueue to preserve CoreBluetooth queue affinity
         // and route scanning through radio so scan options and pauses stay consistent.
@@ -172,6 +173,7 @@ extension BLEService {
 
         // Send immediately to all connected peers (synchronized access to BLE state)
         if let data = leavePacket.toBinaryData(padding: false) {
+            tailnetLink.send(data)
             let leavePriority = BLEOutboundPacketPolicy.priority(for: leavePacket, data: data)
 
             // Snapshot BLE state under bleQueue to avoid races with delegate callbacks
@@ -212,6 +214,7 @@ extension BLEService {
     }
 
     func shutdownRadioAndDisconnectPeripherals() {
+        tailnetLink.update(running: false, host: nil)
         backgroundWakeCoordinator.endWakeWindow()
         // Clear pending notifications, stop timers/duty-cycle, and tear down
         // CoreBluetooth radio activity on bleQueue so shutdown cannot race

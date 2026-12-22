@@ -442,6 +442,7 @@ extension BLEService {
     #if os(iOS)
     @objc func appDidBecomeActive() {
         isAppActive = true
+        refreshTailnetLink()
         backgroundWakeCoordinator.endWakeWindow()
         #if DEBUG
         refreshCachedBackgroundTimeRemaining()
@@ -462,6 +463,7 @@ extension BLEService {
 
     @objc func appDidEnterBackground() {
         isAppActive = false
+        refreshTailnetLink()
         // Acquire a brief background task synchronously on main so iOS does
         // not suspend the process before bleQueue finishes switching scanning,
         // verifying peripheral advertising, and arming pending connects.
